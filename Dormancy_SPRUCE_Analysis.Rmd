@@ -1689,7 +1689,7 @@ fig_final
 
 #### Deacclimation potential
 
-```{r test code psi deacc}
+```{r psi deacc}
 
 #### DEACCLIMATION POTENTIAL (Psi) vs ACCUMULATED CHILL — binomial GLM
 
@@ -1796,7 +1796,7 @@ pred_RHGR <- data.frame(Species = "RHGR",
 pred_psi <- rbind(pred_LALA, pred_PIMA, pred_CHCA, pred_RHGR)
 pred_psi$Species    <- factor(pred_psi$Species, levels = focal_species)
 pred_psi$logChill   <- log(pred_psi$End_Chill + 1)
-pred_psi$Treatment2 <- 0                 # only used if the final model includes treatment
+# pred_psi$Treatment2 <- 0                 # only used if the final model includes treatment
 
 # predict on the logit scale
 p_g <- predict(best_psi, newdata = pred_psi, type = "link", se.fit = TRUE)
@@ -1805,7 +1805,7 @@ pred_psi$lwr <- plogis(p_g$fit - 1.96 * p_g$se.fit)
 pred_psi$upr <- plogis(p_g$fit + 1.96 * p_g$se.fit)
 
 
-#### 6. Figure 
+#### Figure 
 
 x_psi     <- scale_x_continuous(breaks = c(0, 25, 50, 75, 100, 125), guide = guide_axis(cap = "both"))
 y_psi     <- scale_y_continuous(breaks = seq(0, 1.5, 0.25), guide = guide_axis(cap = "both"))
@@ -1901,6 +1901,86 @@ eq_tbl <- data.frame(Species   = factor(sp, levels = sp),
   left_join(r2_tbl, by = "Species")
 eq_tbl %>% mutate(across(where(is.numeric), ~ round(.x, 3)))
 # write.csv(eq_tbl, "TableS_psi_equations.csv", row.names = FALSE)
+
+### Test to do the "moving average"
+
+
+# 1. Assign each observation to a 10-unit chill bin, labeled by its midpoint
+#    0 to <10 -> 5,  10 to <20 -> 15,  20 to <30 -> 25, ...
+psi_bins <- psi_dat %>%
+  filter(!is.na(Psi3), !is.na(End_Chill)) %>%
+  mutate(chill_bin = floor(End_Chill / 10) * 10 + 5)
+
+#example,  floor rounds down the values, for example 2.9 -> 2.0
+# (floor(29 / 10) * 10 + 5)
+
+
+# 2. Average Psi within each species x bin
+psi_bins <- psi_bins %>%
+  group_by(Species, chill_bin) %>%
+  summarise(Psi_mean = mean(Psi3),
+            Psi_se   = sd(Psi3) / sqrt(n()),     # standard error (for optional error bars)
+            n        = n(),
+            .groups  = "drop")
+
+# 3. Check the result
+psi_bins
+
+
+fig_psi_panels_mean <- ggplot() +
+  geom_hline(yintercept = 0.5, color = "gray60", linetype = "dotted", linewidth = 0.3) +
+  
+  geom_line(data = pred_psi, aes(x=End_Chill, y=Psi), linewidth = 0.9, color="gray50") +
+
+  
+  geom_point(data = psi_bins, aes(x=chill_bin, y=Psi_mean, fill = Species),
+             shape = 21, size = 1.4, color = "white", stroke = 0.3) +
+  
+  facet_wrap(~ Species, nrow = 1, labeller = as_labeller(species_names)) +
+  scale_fill_manual(values = species_pal, labels = treatment_labels, name = "Warming") +
+  scale_color_manual(values = species_pal, guide = "none") +
+  x_psi + y_psi +
+  # coord_cartesian(xlim = c(0, 125), ylim = c(-0.2, 1.6)) +
+  coord_cartesian(xlim = c(0, 125), ylim = c(0, 1.26)) +
+
+  labs(x = x_lab_psi, y = y_lab_psi) +
+  guides(fill = guide_legend(nrow = 1, override.aes = list(size = 2.5))) +
+  theme_fig +
+  theme(strip.text       = element_blank(),
+        strip.background = element_blank(),
+        legend.position  = "none",
+        legend.title     = element_text(size = 7),
+        legend.text      = element_text(size = 7))
+fig_psi_panels_mean
+
+
+#all species together
+fig_psi_compare_v2 <- ggplot(pred_psi, aes(End_Chill, Psi, color = Species, fill = Species)) +
+  geom_hline(yintercept = 0.5, color = "gray60", linetype = "dotted", linewidth = 0.3) +
+  # geom_ribbon(aes(ymin = lwr, ymax = upr), alpha = 0.15, color = NA) +
+  geom_line(linewidth = 0.9) +
+  scale_color_manual(values = species_pal, guide = "none") +
+  scale_fill_manual(values  = species_pal, guide = "none") +
+  x_psi + y_psi +
+  
+  # coord_cartesian(xlim = c(0, 125), ylim = c(-0.2, 1.6)) +
+  coord_cartesian(xlim = c(0, 125), ylim = c(0, 1.26)) +
+  
+  labs(x = x_lab_psi, y = NULL) +
+  theme_fig
+
+fig_psi_compare_v2
+
+
+Figure_psi_final_mean <- (fig_psi_panels_mean | fig_psi_compare_v2) +
+  plot_layout(widths = c(4, 1.2)) +
+  theme(plot.tag = element_text(size = 8, face = "bold"))
+Figure_psi_final_mean
+
+
+
+
+
 
 ```
 
