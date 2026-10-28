@@ -60,8 +60,8 @@ base_temp       <- 0
 model_seasons   <- c("2022-23", "2023-24", "2024-25")   # seasons used in the curve models
 
 # x axis in days since Aug 1
-season_breaks <- c(31, 61, 92, 122, 153, 184, 212, 243)
-season_labels <- c("Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr")
+season_breaks <- c(31, 61, 92, 122, 153, 184, 212, 243, 273)
+season_labels <- c("Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May")
 
 
 plot_info <- tribble(
@@ -106,7 +106,8 @@ collection_dates <- tibble(Collection      = names(date_mapping),
                                                year(Collection_Date),
                                                year(Collection_Date) - 1), "-08-01")),
          Season_year   = year(Season_start),
-         Day_of_season = as.numeric(Collection_Date - Season_start))   # 0 = Aug 1
+         Day_of_season = as.numeric(Collection_Date - Season_start),
+         Jday          = yday(Collection_Date))   # 0 = Aug 1
 
 
 theme_fig <- theme_bw(base_size = 7) +
@@ -122,6 +123,21 @@ theme_fig <- theme_bw(base_size = 7) +
         axis.ticks.length = unit(0.3, "lines"),
         axis.text.x       = element_text(angle = 45, hjust = 1, size = 7),
         panel.spacing     = unit(1, "lines"))
+
+theme_fig2 <- theme_bw(base_size = 5) +
+  theme(legend.position   = "none",
+        panel.grid        = element_blank(),
+        panel.border      = element_blank(),
+        strip.background  = element_rect(color = "#CCCCCC"),
+        strip.text        = element_text(face = "italic"),
+        axis.line.x       = element_line(linewidth = 0.25, color = "black"),
+        axis.line.y       = element_line(linewidth = 0.25, color = "black"),
+        axis.text         = element_text(size = 5),
+        axis.ticks        = element_line(linewidth = 0.25, color = "black"),
+        axis.ticks.length = unit(0.3, "lines"),
+        axis.text.x       = element_text(angle = 45, hjust = 1, size = 5),
+        panel.spacing     = unit(1, "lines"))
+
 
 ```
 
@@ -547,6 +563,7 @@ bb_all <- budbreak_final %>%
   left_join(plot_info, by = "Plot") %>%
   left_join(collection_dates, by = "Collection")
 
+
 # cuttings that broke within 90 days, not already broken at collection
 budbreak5 <- bb_all %>%
   filter(Analysis == 1, days_to_bb > 0, days_to_bb < 90) %>%
@@ -590,6 +607,31 @@ bb_box <- ggplot(budbreak5, aes(factor(Day_of_season), days_to_bb, fill = Treatm
   theme_fig + theme(legend.position = "right")
 bb_box
 
+
+
+#### MODEL BB VS TIME ####
+
+m_bb_0 <- lm(days_to_bb ~ Day_of_season + Species, data = budbreak5)
+Anova(m_bb_0)
+summary(m_bb_0)
+
+m_bb_1 <- lm(days_to_bb ~ Day_of_season * Species, data = budbreak5)
+Anova(m_bb_1)
+summary(m_bb_1)
+
+m_bb_2 <- lm(days_to_bb ~ Day_of_season + Species + as.numeric(Treatment), data = budbreak5)
+Anova(m_bb_2)
+summary(m_bb_2)
+
+m_bb_3 <- lm(days_to_bb ~ Day_of_season * Species * as.numeric(Treatment), data = budbreak5)
+Anova(m_bb_3)
+summary(m_bb_3)
+
+anova(m_bb_0, m_bb_1, m_bb_2, m_bb_3)
+AIC(m_bb_0, m_bb_1, m_bb_2, m_bb_3)
+MuMIn::AICc(m_bb_0, m_bb_1, m_bb_2, m_bb_3)
+
+
 ## Figure 
 season_C <- budbreak5 %>% filter(Season_label == "2023-24")
 
@@ -625,7 +667,7 @@ bb_two_extremes <- ggplot(subset(season_C, Species == "LALA" & Treatment %in% c(
   scale_fill_manual(values = treatment_colors) +
   scale_x_continuous(breaks = season_breaks, labels = season_labels, guide = guide_axis(cap = "both")) +
   scale_y_continuous(limits = c(0, 90), breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
-  labs(x = NULL, y = "Mean TBB", title = "L. laricina") +
+  labs(x = "Season 2023-2024", y = "Time to budbreak (days)") +
   theme_fig + theme(plot.title = element_text(face = "italic", size = 7))
 bb_two_extremes
 
@@ -708,7 +750,8 @@ all.peaks.reduced_NO <- dat_spr_2 %>%
   group_by(Species, Collection, Treatment) %>%
   mutate(max.deacc.pts = n_distinct(deacc.days)) %>%
   ungroup() %>%
-  filter(max.deacc.pts >= min_time_points)
+  filter(max.deacc.pts >= min_time_points)%>%
+  left_join(collection_dates, by = c("Coll_code" = "Collection"))
 
 # one slope (deacclimation rate, C per day) per Species x Collection x Treatment
 slope_data_all_species <- all.peaks.reduced_NO %>%
@@ -811,6 +854,9 @@ deacc <- deacc %>%
 
 deacc %>% distinct(Species, Avg_above_75, n_above_75)
 
+
+deacc <- deacc %>% mutate(Slope = pmax(Slope, 0))
+
 ```
 
 
@@ -835,14 +881,35 @@ Deacc_treat_SeasonC2 <- ggplot(subset(all.peaks.reduced_NO,
   facet_wrap(~ Treatment, labeller = as_labeller(treatment_labels)) +
   labs(x = "Forcing Time (days)", y = "Cold hardiness (\u00b0C)", color = "Collection") +
   theme_fig + 
-  theme(legend.position = "top", 
+  theme(legend.position = "none", 
         strip.text = element_text(face = "plain"),
         axis.text.x = element_text(angle = 0, hjust = 0.5))
 
 Deacc_treat_SeasonC2
 
 
+#### MODEL DEACCLIMATION RATES VS TIME ####
+
+m_deacc_0 <- lm(Slope ~ Day_of_season + Species, data = deacc)
+summary(m_deacc_0)
+
+m_deacc_1 <- lm(Slope ~ Day_of_season * Species, data = deacc)
+summary(m_deacc_1)
+
+m_deacc_2 <- lm(Slope ~ Day_of_season + Species + Nominal_T, data = deacc)
+summary(m_deacc_2)
+
+m_deacc_3 <- lm(Slope ~ Day_of_season * Species * Nominal_T, data = deacc)
+anova(m_deacc_3)
+summary(m_deacc_3)
+
+anova(m_deacc_0, m_deacc_1, m_deacc_2, m_deacc_3)
+AIC(m_deacc_0, m_deacc_1, m_deacc_2, m_deacc_3)
+MuMIn::AICc(m_deacc_0, m_deacc_1, m_deacc_2, m_deacc_3)
+
+
 ## Figure: deacclimation rate, +0 vs +9 C 
+
 base_dat <- deacc %>% filter(Species == "LALA", Season_label %in% model_seasons,
                              Treatment %in% c("0", "9"))
 hl_dat   <- base_dat %>% filter(Collection %in% c("CB", "CF", "CI", "CK"))
@@ -863,7 +930,7 @@ Slope_lala_date
 
 
 Slope_lala <- ggplot(base_dat, aes(End_Chill, Slope, color = Treatment)) +
-  geom_smooth(method = "loess", se = FALSE, span = 1, linewidth = 0.8, formula = my.formula) +
+  geom_smooth(method = "loess", se = FALSE, span = 1.6, linewidth = 0.8, formula = my.formula) +
   geom_point(size = 1, alpha = 0.5) +
   geom_point(data = hl_dat, aes(fill = Treatment), shape = 21, colour = "gray30", size = 1.5, stroke = 0.8) +
   scale_color_manual(values = treatment_colors) +
@@ -995,7 +1062,7 @@ month_x <- scale_x_continuous(
 slope_ylab <- "Bud break sensitivity to intra-seasonal\n warming (GDD per °C)"
 
 # season dividers: Dec 1 (500) and end of Feb (750)
-season_lines <- data.frame(x = c(500, 750))
+season_lines <- data.frame(x = c(500, 800))
 
 # shaded area below zero
 sign_rect <- annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
@@ -1262,7 +1329,7 @@ sens_model <- sens_force %>%
 
 
 #Code done with AL to test species differences
-
+ 
 m_SP_1 <- lm(slope_gdd ~ log_day * Species, data = sens_model)
 summary(m_SP_1)
 
@@ -1288,6 +1355,7 @@ best_SP <- m_SP_2
 
 m_SP_2 <- lm(slope_gdd ~ poly(log_day, 2, raw=T) , data = sens_model)
 summary(m_SP_2)
+anova(m_SP_2)
 
 grid_SP <- tibble(day_of_season = seq(min(sens_model$day_of_season),
                                       max(sens_model$day_of_season), 1))
@@ -1295,7 +1363,7 @@ grid_SP$log_day <- log(grid_SP$day_of_season)
 
 pred_SP <- bind_cols(grid_SP, as_tibble(predict(best_SP, grid_SP, interval = "confidence")))
 
-season_lines <- data.frame(x = c(123, 199))
+season_lines <- data.frame(x = c(123, 213))
 day_breaks <- c(1, 32, 62, 93, 123, 154, 185, 213, 244, 274, 305)
 day_labels <- c("Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun")
 
@@ -1327,7 +1395,7 @@ fig_model_pooled <- ggplot(sens_model, aes(x = day_of_season, y = slope_gdd)) +
   scale_y_continuous(breaks = seq(-60,60, 20),
                      guide = guide_axis(cap = "both")) +
   
-  coord_cartesian(ylim = c(-60, 70)) +
+  coord_cartesian(ylim = c(-60, 60), xlim = c(40, 270)) +
   scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
   labs(x = "Collection date", y = slope_ylab) +
   theme_small +
@@ -1340,55 +1408,1257 @@ fig_model_pooled
 # units ="in", bg = "transparent", dpi = 500,
 # path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
 
+cf <- coef(m_SP_2)
 
 
-cf <- coef(m_SP_2)  
+```
 
-# peak (vertex) and zero crossings, in log-days -> days since Aug 1 (Aug 1 = 1)
-peak_log  <- -cf[2] / (2 * cf[3])
-roots_log <- (-cf[2] + c(1, -1) * sqrt(cf[2]^2 - 4 * cf[3] * cf[1])) / (2 * cf[3])
 
-peak_day   <- exp(peak_log)
-peak_value <- cf[1] + cf[2] * peak_log + cf[3] * peak_log^2
-zero_days  <- sort(exp(roots_log))
+```{r GDD required vs treatment, per collection - supplementary}
 
-round(c(peak_day = unname(peak_day), peak_value = unname(peak_value),
-        zero_1 = zero_days[1], zero_2 = zero_days[2]), 1)
+# bb_all_years_corr2
 
-# the same days as calendar dates (any non-leap season)
-as.Date("2023-08-01") + round(c(peak_day, zero_days)) - 1
+# pieces shared by all four species figures
+trt_plot_parts <- list(
+  geom_smooth(method = "lm", se = TRUE, color = "grey20", fill = "grey70",
+              linewidth = 0.7, alpha = 0.15),
+  stat_poly_eq(aes(label = after_stat(eq.label)), formula = y ~ x,
+               label.x = 0.05, label.y = 0.97, size = 1.6, parse = TRUE),
+  stat_poly_eq(aes(label = after_stat(p.value.label)), formula = y ~ x,
+               label.x = 0.05, label.y = 0.89, size = 1.6, parse = TRUE),
+  scale_x_continuous(limits = c(-2, 11.5),
+                     breaks = c(-1.8, 0, 2.25, 4.5, 6.75, 9, 11.25),
+                     labels = c("Amb", "+0°C", "+2.25°C", "+4.5°C", "+6.75°C", "+9°C", "+11.25°C"),
+                     guide  = guide_axis(cap = "both")),
+  scale_color_manual(values = trt_cols),
+  scale_fill_manual(values = trt_cols),
+  labs(x = "Warming treatment", y = "GDD required to budbreak (Tbase °C)"),
+  facet_wrap(~ Collection, scales = "free_y"),
+  bb_base_theme)
 
-s_SP <- summary(m_SP_2)
-p_SP <- pf(s_SP$fstatistic[1], s_SP$fstatistic[2], s_SP$fstatistic[3], lower.tail = FALSE)
+# regression line uses warmed treatments only; points include ambient
 
-fig_model_pooled <- fig_model_pooled +
-  geom_vline(xintercept = zero_days, linetype = "dotted", color = "grey40", linewidth = 0.3) +
-  annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 2,
-           label = paste0("adj. R\u00b2 = ", round(s_SP$adj.r.squared, 2),
-                          ifelse(p_SP < 0.001, ", p < 0.001", paste0(", p = ", signif(p_SP, 2)))))
-fig_model_pooled
+# --- LALA ---
+fig_all_slopes_bb_LALA <-
+  ggplot(subset(bb_all_years_corr2, Species == "LALA"),
+         aes(as.numeric(Corrected_T), GDD_req)) +
+  geom_beeswarm(data = subset(budbreak_corr3, Species == "LALA"),
+                aes(color = Treatment), size = 0.8, alpha = 0.4) +
+  geom_point(data = subset(budbreak_corr3, Species == "LALA"),
+             aes(fill = Treatment), stat = "summary",
+             shape = 21, size = 2, color = "white", alpha = 0.95) +
+  trt_plot_parts +
+  scale_y_continuous(limits = c(0, 2300), breaks = seq(0, 2000, 400),
+                     guide = guide_axis(cap = "both"))
+
+fig_all_slopes_bb_LALA
+
+# --- PIMA ---
+fig_all_slopes_bb_PIMA <-
+  ggplot(subset(bb_all_years_corr2, Species == "PIMA"),
+         aes(as.numeric(Corrected_T), GDD_req)) +
+  geom_beeswarm(data = subset(budbreak_corr3, Species == "PIMA"),
+                aes(color = Treatment), size = 0.8, alpha = 0.4) +
+  geom_point(data = subset(budbreak_corr3, Species == "PIMA"),
+             aes(fill = Treatment), stat = "summary",
+             shape = 21, size = 2, color = "white", alpha = 0.95) +
+  trt_plot_parts +
+  scale_y_continuous(limits = c(0, 1800), breaks = seq(0, 1600, 400),
+                     guide = guide_axis(cap = "both"))
+
+fig_all_slopes_bb_PIMA
+
+# --- CHCA ---
+fig_all_slopes_bb_CHCA <-
+  ggplot(subset(bb_all_years_corr2, Species == "CHCA"),
+         aes(as.numeric(Corrected_T), GDD_req)) +
+  geom_beeswarm(data = subset(budbreak_corr3, Species == "CHCA"),
+                aes(color = Treatment), size = 0.8, alpha = 0.4) +
+  geom_point(data = subset(budbreak_corr3, Species == "CHCA"),
+             aes(fill = Treatment), stat = "summary",
+             shape = 21, size = 2, color = "white", alpha = 0.95) +
+  trt_plot_parts +
+  scale_y_continuous(limits = c(0, 1800), breaks = seq(0, 1600, 400),
+                     guide = guide_axis(cap = "both"))
+
+fig_all_slopes_bb_CHCA
+
+# --- RHGR ---
+fig_all_slopes_bb_RHGR <-
+  ggplot(subset(bb_all_years_corr2, Species == "RHGR"),
+         aes(as.numeric(Corrected_T), GDD_req)) +
+  geom_beeswarm(data = subset(budbreak_corr3, Species == "RHGR"),
+                aes(color = Treatment), size = 0.8, alpha = 0.4) +
+  geom_point(data = subset(budbreak_corr3, Species == "RHGR"),
+             aes(fill = Treatment), stat = "summary",
+             shape = 21, size = 2, color = "white", alpha = 0.95) +
+  trt_plot_parts +
+  scale_y_continuous(limits = c(0, 2500), breaks = seq(0, 2000, 400),
+                     guide = guide_axis(cap = "both"))
+
+fig_all_slopes_bb_RHGR
+
+# ggsave("fig_all_slopes_bb_LALA_GDD_3.pdf", plot = fig_all_slopes_bb_LALA, width = 7, height = 4.5,
+#        units = "in", bg = "transparent", dpi = 300,
+#        path = "~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+# ggsave("fig_all_slopes_bb_PIMA_GDD_3.pdf", plot = fig_all_slopes_bb_PIMA, width = 7, height = 4.5,
+#        units = "in", bg = "transparent", dpi = 300,
+#        path = "~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+# ggsave("fig_all_slopes_bb_CHCA_GDD_v3.pdf", plot = fig_all_slopes_bb_CHCA, width = 7, height = 4.5,
+#        units = "in", bg = "transparent", dpi = 300,
+#        path = "~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+# ggsave("fig_all_slopes_bb_RHGR_GDD_4.pdf", plot = fig_all_slopes_bb_RHGR, width = 7, height = 4.5,
+#        units = "in", dpi = 300,
+#        path = "~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
+
+```
+
+## Slope of deacclimation rate slopes
+
+```{r Slope of deacclimation rate slopes}
+
+stopifnot(exists("budbreak5"), exists("warming_by_plot"), exists("collection_dates"))
+
+# Parameters
+gdd_per_force_day <- forcing_temp - base_temp   # = 22 when base is 0
+
+#Collection dates 
+# season_order: Aug = 100, Sep = 200 ... Apr = 900 (+ day of month)
+date_lk <- collection_dates %>%
+  transmute(Collection,
+            col_date      = Collection_Date,
+            Season_label,
+            Day_of_season,                                   # 0 = Aug 1
+            season_order  = if_else(month(col_date) >= 8,
+                                    month(col_date) - 7,
+                                    month(col_date) + 5) * 100 + day(col_date))
+
+
+# Shared plot pieces
+trt_cols    <- c("#333366", "#009999", "#99CC33", "#FFCC00", "#CC3366", "#990000")
+season_cols <- c("2022-23" = "#F28E2B", "2023-24" = "#59A14F", "2024-25" = "#B07AA1")
+
+# Sep-Apr axis (figs 1-2)
+season_x <- scale_x_continuous(
+  breaks = seq(200, 900, 100),
+  labels = c("Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr"),
+  guide  = guide_axis(cap = "both"))
+
+# Aug-Jun axis (slope figures)
+month_x <- scale_x_continuous(
+  breaks = seq(100, 1100, 100),
+  labels = c("Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun"),
+  guide  = guide_axis(cap = "both"))
+
+slope_ylab <- "Bud break sensitivity to intra-seasonal\n warming (GDD per °C)"
+
+# season dividers: Dec 1 (500) and end of Feb (750)
+season_lines <- data.frame(x = c(500, 750))
+
+# shaded area below zero
+sign_rect <- annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+                      fill = "#336666", alpha = 0.1)
+
+# dotted season dividers + dashed zero line
+slope_guides <- list(
+  geom_segment(data = season_lines, inherit.aes = FALSE,
+               aes(x = x, xend = x, y = -Inf, yend = 0),
+               linetype = "dotted", color = "grey40", linewidth = 0.3),
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4))
+
+sig_fill <- scale_fill_manual(values = c("FALSE" = "white", "TRUE" = "#336666"), name = NULL)
+
+# small manuscript theme used by most figures
+theme_small <- theme_bw(base_size = 7) +
+  theme(legend.position   = "none",
+        strip.background  = element_rect(color = "#CCCCCC"),
+        panel.grid        = element_blank(),
+        panel.border      = element_blank(),
+        axis.line.x       = element_line(linewidth = 0.25, color = "black"),
+        axis.line.y       = element_line(linewidth = 0.25, color = "black"),
+        axis.text         = element_text(size = 7),
+        axis.ticks        = element_line(linewidth = 0.25, color = "black"),
+        axis.text.x       = element_text(angle = 45, vjust = 0.5, hjust = 0.5),
+        axis.ticks.length = unit(0.2, "lines"),
+        panel.spacing     = unit(1, "lines"))
+
+# theme for the per-collection treatment figures
+bb_base_theme <- theme_bw(base_size = 7) +
+  theme(legend.position   = "right",
+        panel.grid        = element_blank(),
+        panel.border      = element_blank(),
+        axis.line.x       = element_line(linewidth = 0.25, color = "black"),
+        axis.line.y       = element_line(linewidth = 0.25, color = "black"),
+        axis.text         = element_text(size = 7, color = "black"),
+        axis.title        = element_text(color = "black"),
+        axis.ticks        = element_line(linewidth = 0.25, color = "black"),
+        axis.ticks.length = unit(0.3, "lines"),
+        axis.text.x       = element_text(color = "black", angle = 45,
+                                         vjust = 0.5, hjust = 0.5))
+
+
+# Prep data 
+# individual buds + measured warming (Corrected_T) of their plot
+# overstory -> 2 m air; understory -> corrected (chosen at the begining)
+
+bb_all_years_corr2
+
+ggplot(subset(deacc, Species == "LALA"),
+         aes(x = as.numeric(Corrected_T), y=Slope)) +
+
+  geom_smooth(method="lm", se=F, color="black", size=1)+
+  
+  geom_point(data = subset(deacc, Species == "LALA"),
+             aes(fill = Treatment), stat = "summary",
+             shape = 21, size = 2, color = "white", alpha = 0.95)+
+  facet_wrap(~Collection)+
+  scale_fill_manual(values = trt_cols) +
+  
+  theme_bw()
+
+
+# warmed treatments only (no ambient), well-replicated collections
+deacc_test <- deacc %>%
+  filter(Treatment != "-2.25", !is.na(Corrected_T)) %>%
+  mutate(Treatment  = factor(Treatment, levels = treatment_levels),
+         Collection = factor(Collection,
+                             levels = collection_dates %>%
+                               arrange(Collection_Date) %>%
+                               pull(Collection))) %>%
+  group_by(Species, Collection) %>%
+  filter(n_distinct(Treatment) >= 4)
+
+
+# all treatments incl. ambient (plotted at -1.8)
+deacc_test2 <- deacc %>%
+  mutate(Corrected_T = ifelse(Treatment == "-2.25", -1.8, Corrected_T)) %>%
+  group_by(Species, Collection) %>%
+  filter(n_distinct(Treatment[Treatment != "-2.25"]) >= 4)
+
+
+slopes_lala <- ggplot(subset(deacc_test, Species == "LALA"),
+         aes(x = as.numeric(Corrected_T), y=Slope)) +
+
+  geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+  geom_point(data = subset(deacc_test2, Species == "LALA"),
+             aes(fill = Treatment), stat = "summary",
+             shape = 21, size = 2, color = "white", alpha = 0.95)+
+  stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+  facet_wrap(~Collection)+
+  scale_fill_manual(values = treatment_colors) +
+  theme_bw()
+
+slopes_lala
+
+slopes_pima <- ggplot(subset(deacc_test, Species == "PIMA"),
+         aes(x = as.numeric(Corrected_T), y=Slope)) +
+
+  geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+  geom_point(data = subset(deacc_test2, Species == "PIMA"),
+             aes(fill = Treatment), stat = "summary",
+             shape = 21, size = 2, color = "white", alpha = 0.95)+
+  stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+  facet_wrap(~Collection)+
+  scale_fill_manual(values = treatment_colors) +
+  theme_bw()
+
+slopes_pima
+
+slopes_chca <- ggplot(subset(deacc_test, Species == "CHCA"),
+         aes(x = as.numeric(Corrected_T), y=Slope)) +
+
+  geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+  geom_point(data = subset(deacc_test2, Species == "CHCA"),
+             aes(fill = Treatment), stat = "summary",
+             shape = 21, size = 2, color = "white", alpha = 0.95)+
+  stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+  facet_wrap(~Collection)+
+  scale_fill_manual(values = treatment_colors) +
+  theme_bw()
+
+slopes_chca
+
+
+slopes_rhgr <- ggplot(subset(deacc_test, Species == "RHGR"),
+         aes(x = as.numeric(Corrected_T), y=Slope)) +
+
+  geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+  geom_point(data = subset(deacc_test2, Species == "RHGR"),
+             aes(fill = Treatment), stat = "summary",
+             shape = 21, size = 2, color = "white", alpha = 0.95)+
+  stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+  facet_wrap(~Collection)+
+  scale_fill_manual(values = treatment_colors) +
+  theme_bw()
+
+slopes_rhgr
+
+
+# Sensitivity in forcing
+# slope of days_to_bb ~ Corrected_T per Species x Collection (no ambient),
+# then * 22 to convert days/°C -> GDD/°C
+
+deacc_force <- deacc %>%
+  filter(Treatment != "-2.25", !is.na(Corrected_T)) %>%
+  group_by(Species, Collection) %>%
+  filter(n_distinct(Treatment) >= 4) %>%
+  summarise(slope   = coef(lm(Slope ~ Corrected_T))[2],
+            se      = summary(lm(Slope ~ Corrected_T))$coefficients[2, 2],
+            p_value = summary(lm(Slope ~ Corrected_T))$coefficients[2, 4],
+            .groups = "drop") %>%
+  mutate(sig       = !is.na(p_value) & p_value < 0.05,
+         slope_deacc = slope,
+         se_deacc    = se) %>%
+  left_join(date_lk, by = "Collection") %>%
+  mutate(Species = factor(Species, levels = focal_species))
+
+
+# fig_deacc_force <- ggplot(deacc_force, aes(x=season_order, y=slope_deacc)) +
+#   annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+#            fill = "#336666", alpha = 0.08) +
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   geom_smooth(method = "loess", se = TRUE, span = 1,
+#               color = "grey20", fill = "grey75", linewidth = 0.8, alpha = 0.3) +
+#   geom_point(aes(fill = sig), shape = 21, size = 1.8, color = "grey20", alpha = 0.95) +
+#   facet_wrap(~ Species, nrow = 1) +
+#   season_x +
+#   scale_fill_manual(values = c("FALSE" = "white", "TRUE" = "#336666"),
+#                     labels = c("FALSE" = "p >= 0.05", "TRUE" = "p < 0.05"), name = NULL) +
+#   labs(x = "Collection date",
+#        y = "Slope") +
+#   theme_bw(base_size = 8) +
+#   theme(legend.position = "top", panel.grid = element_blank())
+# 
+# fig_deacc_force
+
+
+
+fig_deacc_force <- ggplot(deacc_force, aes(x=season_order, y=slope_deacc)) +
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.08) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  geom_smooth(method = "loess", se = TRUE, span = 1,
+              color = "grey20", fill = "grey75", linewidth = 0.8, alpha = 0.3) +
+  geom_point(aes(fill = Season_label), shape = 21, size = 1.8, color = "grey20", alpha = 0.95) +
+  facet_wrap(~ Species, nrow = 1) +
+  season_x +
+  labs(x = "Collection date",
+       y = "Slope") +
+  theme_bw(base_size = 8) +
+  theme(legend.position = "top", panel.grid = element_blank())
+
+fig_deacc_force
+
+
+deacc_model <- deacc_force %>%
+  mutate(day_of_season = Day_of_season + 1,
+         log_day       = log(day_of_season))
+
+
+deacc_force_outliers <- deacc_model %>%
+  filter(!(Species == "RHGR" & Collection == "BH"))%>%
+  filter(!(Species == "RHGR" & Collection == "CI"))%>%
+  filter(!(Species == "RHGR" & Collection == "CO"))
+
+
+fig_deacc_force_no_outliers <- ggplot(deacc_force_outliers, aes(x=season_order, y=slope_deacc)) +
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.08) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  geom_smooth(method = "loess", se = TRUE, span = 1,
+              color = "grey20", fill = "grey75", linewidth = 0.8, alpha = 0.3) +
+  geom_point(aes(fill = Season_label), shape = 21, size = 1.8, color = "grey20", alpha = 0.95) +
+  facet_wrap(~ Species, nrow = 1) +
+  season_x +
+  labs(x = "Collection date",
+       y = "Slope") +
+  theme_bw(base_size = 8) +
+  theme(legend.position = "top", panel.grid = element_blank())
+
+fig_deacc_force_no_outliers
+
+
+fig_model_deacc <- ggplot(data=deacc_model, aes(x = day_of_season, y = slope_deacc)) +
+  
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.1) +
+  
+  geom_segment(data = season_lines, inherit.aes = FALSE,
+               aes(x = x, xend = x, y = -Inf, yend = 0),
+               linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_smooth(data=deacc_model, aes(x = day_of_season, y = slope_deacc), method="loess", se=T,
+              span=1, color="black")+
+
+    geom_point(size = 1.5, color = "gray10") +
+  geom_point(aes(color = Species), size = 1.2) +
+
+  scale_x_continuous(breaks = day_breaks, labels = day_labels,
+                     guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(-2,2, 0.1),
+                     guide = guide_axis(cap = "both")) +
+  
+  coord_cartesian(ylim = c(-0.21, 0.1)) +
+  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+  labs(x = "Collection date", y = "Slopes") +
+  theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_model_deacc
+
+
+fig_model_deacc_log <- ggplot(data=deacc_model, aes(x = log_day, y = slope_deacc)) +
+  
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.1) +
+  
+  # geom_segment(data = season_lines, inherit.aes = FALSE,
+  #              aes(x = x, xend = x, y = -Inf, yend = 0),
+  #              linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  # 
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_smooth(data=deacc_model, aes(x = log_day, y = slope_deacc), method="loess", se=T,
+              span=1, color="black")+
+
+    geom_point(size = 1.5, color = "gray10") +
+  geom_point(aes(color = Species), size = 1.2) +
+
+  # scale_x_continuous(breaks = day_breaks, labels = day_labels,
+  #                    guide = guide_axis(cap = "both")) +
+  # scale_y_continuous(breaks = seq(-2,2, 0.1),
+  #                    guide = guide_axis(cap = "both")) +
+  
+  # coord_cartesian(ylim = c(-0.21, 0.1)) +
+  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+  labs(x = "Collection date", y = "Slopes") +
+  theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_model_deacc_log
+
+
+
+
+fig_model_deacc_no_out <- ggplot(data=deacc_force_outliers, aes(x = day_of_season, y = slope_deacc)) +
+  
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.1) +
+  
+  geom_segment(data = season_lines, inherit.aes = FALSE,
+               aes(x = x, xend = x, y = -Inf, yend = 0),
+               linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_smooth(data=deacc_force_outliers, aes(x = day_of_season, y = slope_deacc), method="loess", se=T,
+              span=1, color="black")+
+
+    geom_point(size = 1.5, color = "gray10") +
+  geom_point(aes(color = Species), size = 1.2) +
+
+  scale_x_continuous(breaks = day_breaks, labels = day_labels,
+                     guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(-2,2, 0.1),
+                     guide = guide_axis(cap = "both")) +
+  
+  coord_cartesian(ylim = c(-0.21, 0.1)) +
+  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+  labs(x = "Collection date", y = "Slopes") +
+  theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_model_deacc_no_out
+
+
+fig_model_deacc_log_no_out <- ggplot(data=deacc_force_outliers, aes(x = log_day, y = slope_deacc)) +
+  
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.1) +
+  
+  # geom_segment(data = season_lines, inherit.aes = FALSE,
+  #              aes(x = x, xend = x, y = -Inf, yend = 0),
+  #              linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  # 
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_smooth(data=deacc_force_outliers, aes(x = log_day, y = slope_deacc), method="loess", se=T,
+              span=1, color="black")+
+
+    geom_point(size = 1.5, color = "gray10") +
+  geom_point(aes(color = Species), size = 1.2) +
+
+  # scale_x_continuous(breaks = day_breaks, labels = day_labels,
+  #                    guide = guide_axis(cap = "both")) +
+  # scale_y_continuous(breaks = seq(-2,2, 0.1),
+  #                    guide = guide_axis(cap = "both")) +
+  
+  # coord_cartesian(ylim = c(-0.21, 0.1)) +
+  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+  labs(x = "Collection date", y = "Slopes") +
+  theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_model_deacc_log_no_out
+
+
+### Models of slopes of deacclimation rates
+
+
+m0 <- lm(slope_deacc ~ day_of_season * Species, data = deacc_model)
+summary(m0)
+
+m1 <- lm(slope_deacc ~ day_of_season, data = deacc_model)
+summary(m1)
+
+m2 <- lm(slope_deacc ~ poly(day_of_season, 2) + Species, data = deacc_model)
+summary(m2)
+
+anova(m0, m1, m2)
+AIC(m0, m1, m2)
+
+best_SP <- m1
+
+# m_SP_2 <- lm(slope_deacc ~ poly(log_day, 2, raw=T) , data = deacc_model)
+# summary(m_SP_2)
+
+# best_SP <- m_SP_1
+
+# pooled model (all species together, no species term)
+
+grid_SP <- tibble(day_of_season = seq(min(deacc_model$day_of_season),
+                                      max(deacc_model$day_of_season), 1))
+
+pred_SP <- bind_cols(grid_SP, as_tibble(predict(best_SP, grid_SP, interval = "confidence")))
+
+season_lines <- data.frame(x = c(123, 199))
+day_breaks <- c(1, 32, 62, 93, 123, 154, 185, 213, 244, 274, 305)
+day_labels <- c("Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun")
+
+
+#figure: one pooled curve, points colored by species 
+fig_model_deacc <- ggplot(data=deacc_model, aes(x = day_of_season, y = slope_deacc)) +
+  
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.1) +
+  
+  geom_segment(data = season_lines, inherit.aes = FALSE,
+               aes(x = x, xend = x, y = -Inf, yend = 0),
+               linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_smooth(data=deacc_model, aes(x = day_of_season, y = slope_deacc), method="loess", se=T,
+              span=1, color="black")+
+
+  # geom_ribbon(data = pred_SP, inherit.aes = FALSE,
+  #             aes(x = day_of_season, ymin = lwr, ymax = upr),
+  #             fill = "grey70", alpha = 0.3) +
+  
+  # geom_line(data = pred_SP, aes(y = fit), color = "grey20", linewidth = 0.8) +
+  geom_point(size = 1.5, color = "gray10") +
+  geom_point(aes(color = Species), size = 1.2) +
+  # annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 2,
+  #          label = paste0("R\u00b2 = ", round(summary(best_SP)$r.squared, 2))) +
+  
+  scale_x_continuous(breaks = day_breaks, labels = day_labels,
+                     guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(-2,2, 0.1),
+                     guide = guide_axis(cap = "both")) +
+  
+  coord_cartesian(ylim = c(-0.21, 0.1)) +
+  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+  labs(x = "Collection date", y = "Slopes") +
+  theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_model_deacc
+
+
+
+# ggsave("fig_model_pooled_v6.png", plot=fig_model_pooled, width=3.2, height=2.5,
+# units ="in", bg = "transparent", dpi = 500,
+# path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
 
 cf <- coef(m_SP_2)
-a_curv   <- -cf[[3]]                              # curvature (positive)
-peak_log <- -cf[[2]] / (2 * cf[[3]])
-t_peak   <- exp(peak_log)                         # day of peak
-S_max    <- cf[[1]] + cf[[2]] * peak_log + cf[[3]] * peak_log^2
-
-round(c(S_max = S_max, a = a_curv, t_peak = t_peak), 1)
 
 
-eq_lab <- sprintf("italic(S) == %.1f - %.1f * group('[', ln(italic(t) / %.0f), ']')^2",
-                  S_max, a_curv, t_peak)
+str(deacc_force_outliers)
 
-fig_model_pooled <- fig_model_pooled +
-  annotate("text", x = -Inf, y = Inf, hjust = -0.05, vjust = 3.2, size = 2,
-           parse = TRUE, label = eq_lab)
+#Code done with AL to test species differences
 
-fig_model_pooled 
+m_D_0 <- lm(slope_deacc ~ log_day * Species, data = deacc_force_outliers)
+summary(m_D_0)
+
+m_D_1 <- lm(slope_deacc ~ Species + log_day + I(log_day^2) +log_day:Species + I(log_day^2):Species, 
+            data = deacc_force_outliers)
+summary(m_D_1)
+
+m_D_2 <- lm(slope_deacc ~ Species * poly(log_day, 2, raw=F) , data = deacc_force_outliers)
+summary(m_D_2)
+Anova(m_D_2)
+
+m_D_3 <- lm(slope_deacc ~ Species * poly(log_day, 2, raw=T) , data = deacc_force_outliers)
+summary(m_D_3)
+
+Anova(m_D_3, type=3)
+
+m_D_4 <- lm(slope_deacc ~ Species + poly(log_day, 2, raw=T) , data = deacc_force_outliers)
+anova(m_D_4)
+summary(m_D_4)
+
+
+
+# pooled model (all species together, no species term)
+
+m_D_5 <- lm(slope_deacc ~ poly(log_day, 2, raw=T) , data = deacc_force_outliers)
+Anova(m_D_5)
+summary(m_D_5)
+
+m_D_add <- lm(slope_deacc ~ Species + poly(log_day, 2), data = deacc_force_outliers)
+Anova(m_D_add)
+summary(m_D_add)
+
+anova(m_D_5, m_D_add, m_D_2)      # no species  vs  species shift  vs  species-specific curves
+AIC(m_D_5, m_D_add, m_D_2)
+MuMIn::AICc(m_D_5, m_D_add, m_D_2)
+
+best_D <- m_D_5
+
+grid_D <- tibble(day_of_season = seq(min(deacc_force_outliers$day_of_season),
+                                      max(deacc_force_outliers$day_of_season), 1))
+grid_D$log_day <- log(grid_D$day_of_season)
+
+pred_D <- bind_cols(grid_D, as_tibble(predict(best_D, grid_D, interval = "confidence")))
+
+season_lines_D <- data.frame(x = c(123, 213))
+day_breaks_D <- c(1, 32, 62, 93, 123, 154, 185, 213, 244, 274, 305)
+day_labels_D <- c("Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun")
+
+
+slope_ylab_deacc <- "Warming effect on deacclimation rate\n (°C day per °C)"
+
+
+cf <- coef(m_D_5)
+vertex_log <- -cf[2] / (2 * cf[3])
+vertex_log                                           # log_day at the minimum
+exp(vertex_log)                                      # days at the minimum
+cf[1] + cf[2] * vertex_log + cf[3] * vertex_log^2   # slope at the minimum
+
+eq_D <- sprintf("y == %.3f %+.3f * x %+.4f * x^2", cf[1], cf[2], cf[3])
+eq_D     # "y == 0.877 -0.394 * x +0.0432 * x^2"
+
+#figure: one pooled curve, points colored by species 
+fig_model_pooled_deacc <- ggplot(deacc_force_outliers, aes(x = day_of_season, y = slope_deacc)) +
+  
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.1) +
+  
+  geom_segment(data = season_lines_D, inherit.aes = FALSE,
+               aes(x = x, xend = x, y = -Inf, yend = 0),
+               linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  geom_ribbon(data = pred_D, inherit.aes = FALSE,
+              aes(x = day_of_season, ymin = lwr, ymax = upr),
+              fill = "grey70", alpha = 0.3) +
+  
+  geom_line(data = pred_D, aes(y = fit), color = "grey20", linewidth = 0.8) +
+  geom_point(size = 1.5, color = "gray10") +
+  geom_point(aes(color = Species), size = 1.2) +
+  annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 2,
+           label = paste0("R\u00b2 = ", round(summary(best_D)$r.squared, 2))) +
+  
+  scale_x_continuous(breaks = day_breaks_D, labels = day_labels_D,
+                     guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(-0.2,0.2, 0.05),
+                     guide = guide_axis(cap = "both")) +
+  
+  coord_cartesian(ylim = c(-0.1, 0.1), xlim = c(40, 270)) +
+  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+  labs(x = "Collection date", y = slope_ylab_deacc)+
+   theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_model_pooled_deacc
+
 
 
 
 ```
+
+```{r slopes of slopes by make them normalized to treatment 0C}
+
+
+# Shared plot pieces
+trt_cols    <- c("#333366", "#009999", "#99CC33", "#FFCC00", "#CC3366", "#990000")
+season_cols <- c("2022-23" = "#F28E2B", "2023-24" = "#59A14F", "2024-25" = "#B07AA1")
+
+# Sep-Apr axis (figs 1-2)
+season_x <- scale_x_continuous(
+  breaks = seq(200, 900, 100),
+  labels = c("Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr"),
+  guide  = guide_axis(cap = "both"))
+
+# Aug-Jun axis (slope figures)
+month_x <- scale_x_continuous(
+  breaks = seq(100, 1100, 100),
+  labels = c("Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun"),
+  guide  = guide_axis(cap = "both"))
+
+slope_ylab <- "Bud break sensitivity to intra-seasonal\n warming (GDD per °C)"
+
+# season dividers: Dec 1 (500) and end of Feb (750)
+season_lines <- data.frame(x = c(500, 750))
+
+# shaded area below zero
+sign_rect <- annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+                      fill = "#336666", alpha = 0.1)
+
+# dotted season dividers + dashed zero line
+slope_guides <- list(
+  geom_segment(data = season_lines, inherit.aes = FALSE,
+               aes(x = x, xend = x, y = -Inf, yend = 0),
+               linetype = "dotted", color = "grey40", linewidth = 0.3),
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4))
+
+sig_fill <- scale_fill_manual(values = c("FALSE" = "white", "TRUE" = "#336666"), name = NULL)
+
+# small manuscript theme used by most figures
+theme_small <- theme_bw(base_size = 7) +
+  theme(legend.position   = "none",
+        strip.background  = element_rect(color = "#CCCCCC"),
+        panel.grid        = element_blank(),
+        panel.border      = element_blank(),
+        axis.line.x       = element_line(linewidth = 0.25, color = "black"),
+        axis.line.y       = element_line(linewidth = 0.25, color = "black"),
+        axis.text         = element_text(size = 7),
+        axis.ticks        = element_line(linewidth = 0.25, color = "black"),
+        axis.text.x       = element_text(angle = 45, vjust = 0.5, hjust = 0.5),
+        axis.ticks.length = unit(0.2, "lines"),
+        panel.spacing     = unit(1, "lines"))
+
+# theme for the per-collection treatment figures
+bb_base_theme <- theme_bw(base_size = 7) +
+  theme(legend.position   = "right",
+        panel.grid        = element_blank(),
+        panel.border      = element_blank(),
+        axis.line.x       = element_line(linewidth = 0.25, color = "black"),
+        axis.line.y       = element_line(linewidth = 0.25, color = "black"),
+        axis.text         = element_text(size = 7, color = "black"),
+        axis.title        = element_text(color = "black"),
+        axis.ticks        = element_line(linewidth = 0.25, color = "black"),
+        axis.ticks.length = unit(0.3, "lines"),
+        axis.text.x       = element_text(color = "black", angle = 45,
+                                         vjust = 0.5, hjust = 0.5))
+
+
+# Prep data 
+# individual buds + measured warming (Corrected_T) of their plot
+# overstory -> 2 m air; understory -> corrected (chosen at the begining)
+
+bb_all_years_corr2
+
+ggplot(subset(deacc, Species == "LALA"),
+         aes(x = as.numeric(Corrected_T), y=Slope)) +
+
+  geom_smooth(method="lm", se=F, color="black", size=1)+
+  
+  geom_point(data = subset(deacc, Species == "LALA"),
+             aes(fill = Treatment), stat = "summary",
+             shape = 21, size = 2, color = "white", alpha = 0.95)+
+  facet_wrap(~Collection)+
+  scale_fill_manual(values = trt_cols) +
+  
+  theme_bw()
+
+
+# warmed treatments only (no ambient), well-replicated collections
+deacc_test <- deacc %>%
+  filter(Treatment != "-2.25", !is.na(Corrected_T)) %>%
+  mutate(Treatment  = factor(Treatment, levels = treatment_levels),
+         Collection = factor(Collection,
+                             levels = collection_dates %>%
+                               arrange(Collection_Date) %>%
+                               pull(Collection))) %>%
+  group_by(Species, Collection) %>%
+  filter(n_distinct(Treatment) >= 4)
+
+str(deacc_test)
+
+deacc_test <- deacc_test %>%
+  group_by(Species, Collection) %>%
+  filter(any(Treatment == "0")) %>%
+  mutate(Ref_slope = Slope[Treatment == "0"][1],
+         Repeated_slope = Slope,
+         Division  = Repeated_slope / Ref_slope) %>%
+  ungroup()
+
+levels(deacc_test$Treatment)
+
+#### HERE #### 
+# all treatments incl. ambient (plotted at -1.8)
+# deacc_test2 <- deacc %>%
+#   mutate(Corrected_T = ifelse(Treatment == "-2.25", -1.8, Corrected_T)) %>%
+#   group_by(Species, Collection) %>%
+#   filter(n_distinct(Treatment[Treatment != "-2.25"]) >= 4)
+
+
+slopes_lala <- ggplot(subset(deacc_test, Species == "LALA"),
+         aes(x = as.numeric(Corrected_T), y=Division)) +
+
+  geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+  geom_point(data = subset(deacc_test, Species == "LALA"),
+             aes(fill = Treatment), stat = "summary",
+             shape = 21, size = 2, color = "white", alpha = 0.95)+
+  stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+  facet_wrap(~Collection)+
+  scale_fill_manual(values = treatment_colors) +
+  theme_bw()
+
+slopes_lala
+
+
+slopes_pima <- ggplot(subset(deacc_test, Species == "PIMA"),
+         aes(x = as.numeric(Corrected_T), y=Division)) +
+
+  geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+  geom_point(data = subset(deacc_test, Species == "PIMA"),
+             aes(fill = Treatment), stat = "summary",
+             shape = 21, size = 2, color = "white", alpha = 0.95)+
+  stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+  facet_wrap(~Collection)+
+  scale_fill_manual(values = treatment_colors) +
+  theme_bw()
+
+slopes_pima
+
+slopes_chca <- ggplot(subset(deacc_test, Species == "CHCA"),
+         aes(x = as.numeric(Corrected_T), y=Division)) +
+
+  geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+  geom_point(data = subset(deacc_test, Species == "CHCA"),
+             aes(fill = Treatment), stat = "summary",
+             shape = 21, size = 2, color = "white", alpha = 0.95)+
+  stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+  facet_wrap(~Collection, scales="free_y")+
+  scale_fill_manual(values = treatment_colors) +
+  theme_bw()
+
+slopes_chca
+
+
+slopes_rhgr <- ggplot(subset(deacc_test, Species == "RHGR"),
+         aes(x = as.numeric(Corrected_T), y=Division)) +
+
+  geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+  geom_point(data = subset(deacc_test, Species == "RHGR"),
+             aes(fill = Treatment), stat = "summary",
+             shape = 21, size = 2, color = "white", alpha = 0.95)+
+  stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+  facet_wrap(~Collection)+
+  scale_fill_manual(values = treatment_colors) +
+  theme_bw()
+
+slopes_rhgr
+
+str(deacc_test)
+
+deacc_force_2 <- deacc_test %>%
+  filter(!is.na(Division), is.finite(Division)) %>%
+  group_by(Species, Collection) %>%
+  filter(n_distinct(Treatment) >= 4) %>%
+  summarise(
+    fit     = list(summary(lm(Division ~ Corrected_T))$coefficients),
+    slope   = fit[[1]][2, 1],
+    se      = fit[[1]][2, 2],
+    p_value = fit[[1]][2, 4],
+    .groups = "drop"
+  ) %>%
+  select(-fit) %>%
+  mutate(sig         = !is.na(p_value) & p_value < 0.05,
+         slope_deacc = slope,
+         se_deacc    = se) %>%
+  left_join(date_lk, by = "Collection") %>%
+  mutate(Species = factor(Species, levels = focal_species))
+
+
+
+fig_deacc_force <- ggplot(deacc_force_2, aes(x=season_order, y=slope_deacc)) +
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.08) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  geom_smooth(method = "loess", se = TRUE, span = 1,
+              color = "grey20", fill = "grey75", linewidth = 0.8, alpha = 0.3) +
+  geom_point(aes(fill = Season_label), shape = 21, size = 1.8, color = "grey20", alpha = 0.95) +
+  facet_wrap(~ Species, nrow = 1) +
+  season_x +
+  labs(x = "Collection date",
+       y = "Slope") +
+  theme_bw(base_size = 8) +
+  theme(legend.position = "top", panel.grid = element_blank())
+
+fig_deacc_force
+
+
+deacc_model <- deacc_force_2 %>%
+  mutate(day_of_season = Day_of_season + 1,
+         log_day       = log(day_of_season))
+
+
+deacc_force_outliers <- deacc_model %>%
+  filter(!(Species == "RHGR" & Collection == "CB"))%>%
+  filter(!(Species == "CHCA" & Collection == "CB"))
+
+
+fig_deacc_force_no_outliers <- ggplot(deacc_force_outliers, aes(x=season_order, y=slope_deacc)) +
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.08) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  geom_smooth(method = "loess", se = TRUE, span = 1,
+              color = "grey20", fill = "grey75", linewidth = 0.8, alpha = 0.3) +
+  geom_point(aes(fill = Season_label), shape = 21, size = 1.8, color = "grey20", alpha = 0.95) +
+  facet_wrap(~ Species, nrow = 1) +
+  season_x +
+  labs(x = "Collection date",
+       y = "Slope") +
+  theme_bw(base_size = 8) +
+  theme(legend.position = "top", panel.grid = element_blank())
+
+fig_deacc_force_no_outliers
+
+
+fig_model_deacc <- ggplot(data=deacc_model, aes(x = day_of_season, y = slope_deacc)) +
+  
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.1) +
+  
+  geom_segment(data = season_lines, inherit.aes = FALSE,
+               aes(x = x, xend = x, y = -Inf, yend = 0),
+               linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_smooth(data=deacc_model, aes(x = day_of_season, y = slope_deacc), method="loess", se=T,
+              span=1, color="black")+
+
+    geom_point(size = 1.5, color = "gray10") +
+  geom_point(aes(color = Species), size = 1.2) +
+
+  scale_x_continuous(breaks = day_breaks, labels = day_labels,
+                     guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(-2,2, 0.1),
+                     guide = guide_axis(cap = "both")) +
+  
+  # coord_cartesian(ylim = c(-0.21, 0.1)) +
+  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+  labs(x = "Collection date", y = "Slopes") +
+  theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_model_deacc
+
+
+fig_model_deacc_log <- ggplot(data=deacc_model, aes(x = log_day, y = slope_deacc)) +
+  
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.1) +
+  
+  # geom_segment(data = season_lines, inherit.aes = FALSE,
+  #              aes(x = x, xend = x, y = -Inf, yend = 0),
+  #              linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  # 
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_smooth(data=deacc_model, aes(x = log_day, y = slope_deacc), method="loess", se=T,
+              span=1, color="black")+
+
+    geom_point(size = 1.5, color = "gray10") +
+  geom_point(aes(color = Species), size = 1.2) +
+
+  # scale_x_continuous(breaks = day_breaks, labels = day_labels,
+  #                    guide = guide_axis(cap = "both")) +
+  # scale_y_continuous(breaks = seq(-2,2, 0.1),
+  #                    guide = guide_axis(cap = "both")) +
+  
+  # coord_cartesian(ylim = c(-0.21, 0.1)) +
+  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+  labs(x = "Collection date", y = "Slopes") +
+  theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_model_deacc_log
+
+
+
+
+fig_model_deacc_no_out <- ggplot(data=deacc_force_outliers, aes(x = day_of_season, y = slope_deacc)) +
+  
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.1) +
+  
+  geom_segment(data = season_lines, inherit.aes = FALSE,
+               aes(x = x, xend = x, y = -Inf, yend = 0),
+               linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_smooth(data=deacc_force_outliers, aes(x = day_of_season, y = slope_deacc), method="loess", se=T,
+              span=1, color="black")+
+
+    geom_point(size = 1.5, color = "gray10") +
+  geom_point(aes(color = Species), size = 1.2) +
+
+  scale_x_continuous(breaks = day_breaks, labels = day_labels,
+                     guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(-2,2, 0.1),
+                     guide = guide_axis(cap = "both")) +
+  
+  # coord_cartesian(ylim = c(-0.21, 0.1)) +
+  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+  labs(x = "Collection date", y = "Slopes") +
+  theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_model_deacc_no_out
+
+
+fig_model_deacc_log_no_out <- ggplot(data=deacc_force_outliers, aes(x = log_day, y = slope_deacc)) +
+  
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.1) +
+  
+  # geom_segment(data = season_lines, inherit.aes = FALSE,
+  #              aes(x = x, xend = x, y = -Inf, yend = 0),
+  #              linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  # 
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_smooth(data=deacc_force_outliers, aes(x = log_day, y = slope_deacc), method="loess", se=T,
+              span=1, color="black")+
+
+    geom_point(size = 1.5, color = "gray10") +
+  geom_point(aes(color = Species), size = 1.2) +
+
+  # scale_x_continuous(breaks = day_breaks, labels = day_labels,
+  #                    guide = guide_axis(cap = "both")) +
+  # scale_y_continuous(breaks = seq(-2,2, 0.1),
+  #                    guide = guide_axis(cap = "both")) +
+  
+  # coord_cartesian(ylim = c(-0.21, 0.1)) +
+  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+  labs(x = "Collection date", y = "Slopes") +
+  theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_model_deacc_log_no_out
+
+
+### Models of slopes of deacclimation rates
+
+
+m0 <- lm(slope_deacc ~ day_of_season * Species, data = deacc_model)
+summary(m0)
+
+m1 <- lm(slope_deacc ~ day_of_season, data = deacc_model)
+summary(m1)
+
+m2 <- lm(slope_deacc ~ poly(day_of_season, 2) + Species, data = deacc_model)
+summary(m2)
+
+anova(m0, m1, m2)
+AIC(m0, m1, m2)
+
+best_SP <- m1
+
+# m_SP_2 <- lm(slope_deacc ~ poly(log_day, 2, raw=T) , data = deacc_model)
+# summary(m_SP_2)
+
+# best_SP <- m_SP_1
+
+# pooled model (all species together, no species term)
+
+grid_SP <- tibble(day_of_season = seq(min(deacc_model$day_of_season),
+                                      max(deacc_model$day_of_season), 1))
+
+pred_SP <- bind_cols(grid_SP, as_tibble(predict(best_SP, grid_SP, interval = "confidence")))
+
+season_lines <- data.frame(x = c(123, 199))
+day_breaks <- c(1, 32, 62, 93, 123, 154, 185, 213, 244, 274, 305)
+day_labels <- c("Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun")
+
+
+#figure: one pooled curve, points colored by species 
+fig_model_deacc <- ggplot(data=deacc_model, aes(x = day_of_season, y = slope_deacc)) +
+  
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.1) +
+  
+  geom_segment(data = season_lines, inherit.aes = FALSE,
+               aes(x = x, xend = x, y = -Inf, yend = 0),
+               linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_smooth(data=deacc_model, aes(x = day_of_season, y = slope_deacc), method="loess", se=T,
+              span=1, color="black")+
+
+  # geom_ribbon(data = pred_SP, inherit.aes = FALSE,
+  #             aes(x = day_of_season, ymin = lwr, ymax = upr),
+  #             fill = "grey70", alpha = 0.3) +
+  
+  # geom_line(data = pred_SP, aes(y = fit), color = "grey20", linewidth = 0.8) +
+  geom_point(size = 1.5, color = "gray10") +
+  geom_point(aes(color = Species), size = 1.2) +
+  # annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 2,
+  #          label = paste0("R\u00b2 = ", round(summary(best_SP)$r.squared, 2))) +
+  
+  scale_x_continuous(breaks = day_breaks, labels = day_labels,
+                     guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(-2,2, 0.1),
+                     guide = guide_axis(cap = "both")) +
+  
+  coord_cartesian(ylim = c(-0.21, 0.1)) +
+  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+  labs(x = "Collection date", y = "Slopes") +
+  theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_model_deacc
+
+
+
+# ggsave("fig_model_pooled_v6.png", plot=fig_model_pooled, width=3.2, height=2.5,
+# units ="in", bg = "transparent", dpi = 500,
+# path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
+cf <- coef(m_SP_2)
+
+
+str(deacc_force_outliers)
+
+#Code done with AL to test species differences
+
+m_D_0 <- lm(slope_deacc ~ log_day * Species, data = deacc_force_outliers)
+summary(m_D_0)
+
+m_D_1 <- lm(slope_deacc ~ Species + log_day + I(log_day^2) +log_day:Species + I(log_day^2):Species, 
+            data = deacc_force_outliers)
+summary(m_D_1)
+
+m_D_2 <- lm(slope_deacc ~ Species * poly(log_day, 2, raw=F) , data = deacc_force_outliers)
+summary(m_D_2)
+Anova(m_D_2)
+
+m_D_3 <- lm(slope_deacc ~ Species * poly(log_day, 2, raw=T) , data = deacc_force_outliers)
+summary(m_D_3)
+
+Anova(m_D_3, type=3)
+
+m_D_4 <- lm(slope_deacc ~ Species + poly(log_day, 2, raw=T) , data = deacc_force_outliers)
+anova(m_D_4)
+summary(m_D_4)
+
+
+
+# pooled model (all species together, no species term)
+
+m_D_5 <- lm(slope_deacc ~ poly(log_day, 2, raw=T) , data = deacc_force_outliers)
+Anova(m_D_5)
+summary(m_D_5)
+
+m_D_add <- lm(slope_deacc ~ Species + poly(log_day, 2), data = deacc_force_outliers)
+Anova(m_D_add)
+summary(m_D_add)
+
+anova(m_D_5, m_D_add, m_D_2)      # no species  vs  species shift  vs  species-specific curves
+AIC(m_D_5, m_D_add, m_D_2)
+MuMIn::AICc(m_D_5, m_D_add, m_D_2)
+
+best_D <- m_D_5
+
+grid_D <- tibble(day_of_season = seq(min(deacc_force_outliers$day_of_season),
+                                      max(deacc_force_outliers$day_of_season), 1))
+grid_D$log_day <- log(grid_D$day_of_season)
+
+pred_D <- bind_cols(grid_D, as_tibble(predict(best_D, grid_D, interval = "confidence")))
+
+season_lines_D <- data.frame(x = c(123, 213))
+day_breaks_D <- c(1, 32, 62, 93, 123, 154, 185, 213, 244, 274, 305)
+day_labels_D <- c("Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun")
+
+
+slope_ylab_deacc <- "Warming effect on deacclimation rate\n (°C day per °C)"
+
+
+cf <- coef(m_D_5)
+vertex_log <- -cf[2] / (2 * cf[3])
+vertex_log                                           # log_day at the minimum
+exp(vertex_log)                                      # days at the minimum
+cf[1] + cf[2] * vertex_log + cf[3] * vertex_log^2   # slope at the minimum
+
+eq_D <- sprintf("y == %.3f %+.3f * x %+.4f * x^2", cf[1], cf[2], cf[3])
+eq_D     # "y == 0.877 -0.394 * x +0.0432 * x^2"
+
+#figure: one pooled curve, points colored by species 
+fig_model_pooled_deacc <- ggplot(deacc_force_outliers, aes(x = day_of_season, y = slope_deacc)) +
+  
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.1) +
+  
+  geom_segment(data = season_lines_D, inherit.aes = FALSE,
+               aes(x = x, xend = x, y = -Inf, yend = 0),
+               linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  geom_ribbon(data = pred_D, inherit.aes = FALSE,
+              aes(x = day_of_season, ymin = lwr, ymax = upr),
+              fill = "grey70", alpha = 0.3) +
+  
+  geom_line(data = pred_D, aes(y = fit), color = "grey20", linewidth = 0.8) +
+  geom_point(size = 1.5, color = "gray10") +
+  geom_point(aes(color = Species), size = 1.2) +
+  annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 2,
+           label = paste0("R\u00b2 = ", round(summary(best_D)$r.squared, 2))) +
+  
+  scale_x_continuous(breaks = day_breaks_D, labels = day_labels_D,
+                     guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(-0.2,0.2, 0.05),
+                     guide = guide_axis(cap = "both")) +
+  
+  coord_cartesian(ylim = c(-0.1, 0.1), xlim = c(40, 270)) +
+  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+  labs(x = "Collection date", y = slope_ylab_deacc)+
+   theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_model_pooled_deacc
+
+
+
+
+
+
+
+```
+
+
+
 
 ## Forcing analysis
 
@@ -1456,6 +2726,8 @@ summary(m_lala_tr)
 
 anova(m_lala_gl, m_lala_tr)
 AIC(m_lala_gl, m_lala_tr)
+MuMIn::AICc(m_lala_gl, m_lala_tr)
+
 
 ## PIMA
 m_pima_gl <- lm(logGDD ~ End_Chill, data = pima_fit)
@@ -1467,6 +2739,8 @@ summary(m_pima_tr)
 anova(m_pima_gl, m_pima_tr)
 AIC(m_pima_gl, m_pima_tr)
 
+MuMIn::AICc(m_pima_gl, m_pima_tr)
+
 
 ## CHCA
 m_chca_gl <- lm(logGDD ~ End_Chill, data = chca_fit)
@@ -1477,6 +2751,9 @@ summary(m_chca_tr)
 
 anova(m_chca_gl, m_chca_tr)
 AIC(m_chca_gl, m_chca_tr)
+MuMIn::AICc(m_chca_gl, m_chca_tr)
+
+
 
 ## RHGR
 
@@ -1488,6 +2765,7 @@ summary(m_rhgr_tr)
 
 anova(m_rhgr_gl, m_rhgr_tr)
 AIC(m_rhgr_gl, m_rhgr_tr)
+MuMIn::AICc(m_rhgr_gl, m_rhgr_tr)
 
 ## Chossing the best models
 best_lala <- m_lala_gl
@@ -1498,8 +2776,8 @@ best_rhgr <- m_rhgr_gl
 summary(best_lala); summary(best_pima); summary(best_chca); summary(best_rhgr)
 
 # Linear models: a = exp(intercept), % change per chill unit = 100 * (exp(b) - 1)
-exp(coef(best_lala)); exp(coef(best_pima)); exp(coef(best_chca))
-exp(confint(best_lala)); exp(confint(best_pima)); exp(confint(best_chca))
+exp(coef(best_lala)); exp(coef(best_pima)); exp(coef(best_chca)); exp(coef(best_rhgr))
+exp(confint(best_lala)); exp(confint(best_pima)); exp(confint(best_chca)); exp(confint(best_rhgr))
 
 # Predicted (median) GDD requirement at selected chill levels — works for all shapes
 chill_pts <- data.frame(End_Chill = c(10, 30, 50, 70, 90), Treatment2 = 0)
@@ -1531,6 +2809,12 @@ pred$logfit[pred$Species == "RHGR"] <- predict(best_rhgr, newdata = pred[pred$Sp
 # Transform exp() gives the GDD requirement
 pred$GDD_req <- exp(pred$logfit)
 
+
+pred_log <- pred %>%
+  mutate(log_gdd       = log(GDD_req))
+
+
+
 #### Main figure: original GDD scale
 
 fig_log <- ggplot() +
@@ -1551,16 +2835,43 @@ fig_log
 # ggsave("figure7_GDD_log_v1.pdf", plot = fig_log, width = 7.1, height = 2.6, units = "in", bg = "transparent", dpi = 300, path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
 
 
+fig_log_log <- ggplot() +
+  geom_line(data = pred_log, aes(End_Chill, logfit), color = "gray20", linewidth = 0.8) +
+
+  geom_point(data = dat_summary, aes(End_Chill, log(GDD_req), fill = Treatment),
+             shape = 21, size = 1.5, color = "white") +
+  facet_wrap(~ Species, nrow = 1, labeller = labeller(Species = sp_names)) +
+  scale_fill_manual(values = treatment_colors, name = "Treatment (\u00b0C)") +
+
+  # x_scale_chill + y_scale_gdd +
+  labs(x = "Accumulated Chill (Dynamic Model)", y = y_lab_gdd) +
+  theme_fig + 
+  theme(strip.text = element_text(face = "italic", size = 7))
+
+fig_log_log
+
+
 #### Equations and R2 on the figure 
 
 cf_lala <- coef(best_lala); cf_pima <- coef(best_pima)
 cf_chca <- coef(best_chca); cf_rhgr <- coef(best_rhgr)
 
 eq_lab <- c(
-  LALA = sprintf("GDD == %.0f * e^{%.4f * C}", exp(cf_lala[1]), cf_lala[2]),
-  PIMA = sprintf("GDD == %.0f * e^{%.4f * C}", exp(cf_pima[1]), cf_pima[2]),
-  CHCA = sprintf("GDD == %.0f * e^{%.4f * C}", exp(cf_chca[1]), cf_chca[2]),
-  RHGR = sprintf("GDD == %.0f * e^{%.4f * C}", exp(cf_rhgr[1]), cf_rhgr[2]))
+  LALA = sprintf("GDD == %.0f * e^{%.4f * Chill}", exp(cf_lala[1]), cf_lala[2]),
+  PIMA = sprintf("GDD == %.0f * e^{%.4f * Chill}", exp(cf_pima[1]), cf_pima[2]),
+  CHCA = sprintf("GDD == %.0f * e^{%.4f * Chill}", exp(cf_chca[1]), cf_chca[2]),
+  RHGR = sprintf("GDD == %.0f * e^{%.4f * Chill}", exp(cf_rhgr[1]), cf_rhgr[2]))
+eq_lab
+
+
+eq_lab_lm <- c(
+  LALA = sprintf("GDD == %.0f %.4f * Chill", (cf_lala[1]), cf_lala[2]),
+  PIMA = sprintf("GDD == %.0f %.4f * Chill", (cf_pima[1]), cf_pima[2]),
+  CHCA = sprintf("GDD == %.0f %.4f * Chill", (cf_chca[1]), cf_chca[2]),
+  RHGR = sprintf("GDD == %.0f %.4f * Chill", (cf_rhgr[1]), cf_rhgr[2]))
+
+eq_lab_lm
+
 
 # R2: choose the scale to report
 #   "log"      = R2 of the fitted model (log scale)
@@ -1583,6 +2894,13 @@ lab_df <- data.frame(Species = factor(sp_levels, levels = sp_levels),
                      r2      = sprintf("R^2 == %.2f", r2_use[sp_levels]))
 lab_df                                                  # check the equations
 
+
+lab_df_2 <- data.frame(Species = factor(sp_levels, levels = sp_levels),
+                     eq      = eq_lab_lm[sp_levels],
+                     r2      = sprintf("R^2 == %.2f", r2_use[sp_levels]))
+lab_df_2                                                  # check the equations
+
+
 fig_log_eq <- fig_log +
   geom_text(data = lab_df, aes(x = Inf, y = Inf, label = eq),
             parse = TRUE, hjust = 1.05, vjust = 1.5, size = 1.8) +
@@ -1591,6 +2909,14 @@ fig_log_eq <- fig_log +
 fig_log_eq
 
 # ggsave("figure7_GDD_log_eq.pdf", plot = fig_log_eq, width = 7.1, height = 2.6, units = "in", bg = "transparent", dpi = 300)
+
+fig_log_log_eq <- fig_log_log +
+  geom_text(data = lab_df_2, aes(x = Inf, y = Inf, label = eq),
+            parse = TRUE, hjust = 1.05, vjust = 1.5, size = 1.8) +
+  geom_text(data = lab_df_2, aes(x = Inf, y = Inf, label = r2),
+            parse = TRUE, hjust = 1.05, vjust = 3.3, size = 1.8)
+fig_log_log_eq
+
 
 #### All species in one panel (curves + 95% confidence bands) 
 
@@ -1633,7 +2959,7 @@ fig_log2 <- ggplot(pred_sp, aes(End_Chill, GDD_req, color = Species, fill = Spec
                         guide = guide_axis(cap = "both"))) +
   labs(x = "Accumulated Chill (Dynamic Model)", y = y_lab_gdd) +
   theme_fig +
-  theme(legend.position        = "inside",
+  theme(legend.position        = "none",
         legend.position.inside = c(0.75, 0.82),
         legend.text            = element_text(face = "italic", size = 7),
         legend.key.size        = unit(0.35, "cm"),
@@ -1716,28 +3042,43 @@ table(psi_fit$Species, psi_fit$Treatment)
 
 m_psi_full <- glm(Psi2 ~ End_Chill*Species*Treatment2, family = binomial, data = psi_fit)  
 summary(m_psi_full)
+anova(m_psi_full)
 
 m_psi_tr <- glm(Psi2 ~ End_Chill*Treatment2, family = binomial, data = psi_fit)  
 summary(m_psi_tr)
+anova(m_psi_tr)
+
 
 m_psi_sp  <- glm(Psi2 ~ End_Chill * Species, family = binomial, data = psi_fit)  
 summary(m_psi_sp)
+anova(m_psi_sp)
+
 
 m_psi_sp2   <- glm(Psi2 ~ End_Chill + Species, family = binomial, data = psi_fit)  
 summary(m_psi_sp2)
+anova(m_psi_sp2)
+
 
 m_psi_gl <- glm(Psi2 ~ End_Chill, family = binomial, data = psi_fit)  # one curve
 summary(m_psi_gl)
+anova(m_psi_gl)
 
 
 anova(m_psi_full, m_psi_tr, m_psi_sp, m_psi_sp2, m_psi_gl)
 
-anova(m_psi_gl, m_psi_sp2, m_psi_sp, m_psi_tr, m_psi_full)
+# anova(m_psi_gl, m_psi_sp2, m_psi_sp, m_psi_tr, m_psi_full)
 
 anova(m_psi_sp2, m_psi_sp)
 
 AIC(m_psi_gl, m_psi_sp2, m_psi_sp, m_psi_tr, m_psi_full)
 
+anova(m_psi_sp, m_psi_full, test = "Chisq")
+anova(m_psi_sp2, m_psi_sp, test = "Chisq")
+
+# m_psi_sp2_tr <- glm(Psi2 ~ (End_Chill + Species) * Treatment2, family = binomial, data = psi_fit)
+# anova(m_psi_sp2, m_psi_sp2_tr, test = "Chisq")
+
+ 
 best_psi <- m_psi_sp2
 
 summary(best_psi)
@@ -1807,7 +3148,7 @@ pred_psi$upr <- plogis(p_g$fit + 1.96 * p_g$se.fit)
 
 #### Figure 
 
-x_psi     <- scale_x_continuous(breaks = c(0, 25, 50, 75, 100, 125), guide = guide_axis(cap = "both"))
+x_psi     <- scale_x_continuous(breaks = c(0, 30, 60, 90, 120), guide = guide_axis(cap = "both"))
 y_psi     <- scale_y_continuous(breaks = seq(0, 1.5, 0.25), guide = guide_axis(cap = "both"))
 y_lab_psi <- expression("Deacclimation potential (" * Psi[deacc] * ")")
 x_lab_psi <- "Accumulated chill (Dynamic model, chill portions)"
@@ -1963,10 +3304,9 @@ fig_psi_compare_v2 <- ggplot(pred_psi, aes(End_Chill, Psi, color = Species, fill
   scale_fill_manual(values  = species_pal, guide = "none") +
   x_psi + y_psi +
   
-  # coord_cartesian(xlim = c(0, 125), ylim = c(-0.2, 1.6)) +
-  coord_cartesian(xlim = c(0, 125), ylim = c(0, 1.26)) +
+  coord_cartesian(xlim = c(0, 120), ylim = c(0, 1.25)) +
   
-  labs(x = x_lab_psi, y = NULL) +
+  labs(x = x_lab_psi, y = y_lab_psi) +
   theme_fig
 
 fig_psi_compare_v2
@@ -1978,13 +3318,165 @@ Figure_psi_final_mean <- (fig_psi_panels_mean | fig_psi_compare_v2) +
 Figure_psi_final_mean
 
 
+#### Estimating 0.88
+
+cf <- coef(m_psi_sp2)
+L  <- qlogis(0.88)     # logit(0.88) = 1.992
+
+chill_88 <- c(
+  LALA = (L - cf["(Intercept)"])                        / cf["End_Chill"],
+  PIMA = (L - cf["(Intercept)"] - cf["SpeciesPIMA"])    / cf["End_Chill"],
+  CHCA = (L - cf["(Intercept)"] - cf["SpeciesCHCA"])    / cf["End_Chill"],
+  RHGR = (L - cf["(Intercept)"] - cf["SpeciesRHGR"])    / cf["End_Chill"])
+round(chill_88, 1)
+
+# check: should give 0.88 for every species
+# predict(m_psi_sp2, type = "response",
+#         newdata = data.frame(End_Chill = chill_88,
+#                              Species = factor(names(chill_88), levels = levels(psi_fit$Species))))
+
+
+# pn <- c("b0", "b1", "pima", "chca", "rhgr")    # short names for the 5 coefficients, in order
+# 
+# car::deltaMethod(m_psi_sp2, "(log(0.88/0.12) - b0) / b1",        parameterNames = pn)   # LALA
+# car::deltaMethod(m_psi_sp2, "(log(0.88/0.12) - b0 - pima) / b1", parameterNames = pn)   # PIMA
+# car::deltaMethod(m_psi_sp2, "(log(0.88/0.12) - b0 - chca) / b1", parameterNames = pn)   # CHCA
+# car::deltaMethod(m_psi_sp2, "(log(0.88/0.12) - b0 - rhgr) / b1", parameterNames = pn)   # RHGR
 
 
 
 
 ```
 
-### TBB Predictions
+```{r Calculating cold hardiness at BB}
+
+## 0. Negative deacclimation rates -> 0 (no hardiness gained during forcing)
+# deacc <- deacc %>% mutate(Slope = pmax(Slope, 0))
+
+## 1. kdeacc_max per species (the same denominator used to calculate Psi). 
+kmax_tbl <- deacc %>%
+  distinct(Species, k_max = Avg_above_75) %>%
+  mutate(Species = as.character(Species))
+kmax_tbl
+
+#### 2. Data: negative rates -> 0, scale each rate by its species k_max
+deacc_rate_dat <- deacc %>%
+  mutate(across(c(Species, Collection, Treatment), as.character),
+         Slope = pmax(Slope, 0)) %>%
+  filter(!is.na(Slope), !is.na(End_Chill)) %>%
+  left_join(kmax_tbl, by = "Species") %>%
+  mutate(Psi = Slope / k_max)
+
+#### 3. Log-logistic (LL.2) per species: lower = 0, upper = 1 on the Psi scale
+m_ll <- drm(Psi ~ End_Chill, curveid = Species, data = deacc_rate_dat,
+            fct = LL.2(names = c("b", "e")))
+summary(m_ll)
+
+#### 4. Predicted rate at each collection = Psi_pred x k_max
+deacc_pred <- deacc_rate_dat %>%
+  mutate(Psi_pred  = predict(m_ll, newdata = data.frame(End_Chill = End_Chill,
+                                                        Species   = Species)),
+         rate_pred = Psi_pred * k_max) %>%
+  select(Species, Collection, Treatment, End_Chill, Slope, k_max, rate_pred)
+
+#### 5. Parameters + R² per species
+cf <- coef(m_ll)
+
+ll_params <- deacc_pred %>%
+  group_by(Species) %>%
+  summarise(n  = n(),
+            R2 = 1 - sum((Slope - rate_pred)^2) / sum((Slope - mean(Slope))^2),
+            .groups = "drop") %>%
+  left_join(kmax_tbl, by = "Species") %>%
+  mutate(b = cf[paste0("b:", Species)],
+         e = cf[paste0("e:", Species)])        # e = chill at which rate = k_max / 2
+
+ll_params
+
+#### 6. Figure: observed rates + fitted curve + equation per species
+sp_order <- c("LALA", "PIMA", "CHCA", "RHGR")
+
+curve_grid <- expand.grid(End_Chill = seq(0, 110, by = 0.5),
+                          Species   = sp_order,
+                          stringsAsFactors = FALSE)
+curve_grid$Psi_pred <- predict(m_ll, newdata = curve_grid)
+curve_grid <- curve_grid %>%
+  left_join(kmax_tbl, by = "Species") %>%
+  mutate(rate_pred = Psi_pred * k_max)
+
+eq_lab <- ll_params %>%
+  mutate(eq = sprintf("italic(k) == frac(%.2f, 1 + (Chill / %.1f)^{%.2f})", k_max, e, b),
+         r2 = sprintf("R^2 == %.2f", R2))
+
+# facet order
+deacc_pred_plot <- deacc_pred %>% mutate(Species = factor(Species, levels = sp_order))
+curve_grid      <- curve_grid %>% mutate(Species = factor(Species, levels = sp_order))
+eq_lab          <- eq_lab     %>% mutate(Species = factor(Species, levels = sp_order))
+
+fig_deacc_ll <- ggplot() +
+  geom_point(data = deacc_pred_plot, aes(End_Chill, Slope, color = Species),
+             size = 1.2, alpha = 0.8) +
+  geom_line(data = curve_grid, aes(End_Chill, rate_pred), color = "black", linewidth = 0.8) +
+  geom_text(data = eq_lab, aes(x = -Inf, y = Inf, label = eq),
+            parse = TRUE, hjust = -0.05, vjust = 1.2, size = 2.2) +
+  geom_text(data = eq_lab, aes(x = -Inf, y = Inf, label = r2),
+            parse = TRUE, hjust = -0.1, vjust = 4.5, size = 2.2) +
+  facet_wrap(~ Species, nrow = 1, labeller = as_labeller(species_names)) +
+  scale_color_manual(values = species_pal, guide = "none") +
+  scale_x_continuous(breaks = seq(0, 100, 20), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 4, 1), guide = guide_axis(cap = "both")) +
+  coord_cartesian(xlim = c(0, 110), ylim = c(0, 4)) +
+  labs(x = "Accumulated Chill (Dynamic Model)", y = "Deacclimation Rate (\u00b0C/day)") +
+  theme_fig
+
+fig_deacc_ll
+
+#### 7. Starting cold hardiness (CH0) = LTE at the start of forcing
+ch0 <- all.peaks.reduced_NO %>%
+  filter(deacc.days == 0) %>%
+  group_by(Species, Collection = Coll_code, Treatment) %>%
+  summarise(CH0 = mean(LTE, na.rm = TRUE), .groups = "drop")
+
+#### 8. Mean days to budbreak (broken buds only)
+tbb <- budbreak5 %>%
+  filter(days_to_bb > 0) %>%
+  mutate(across(c(Species, Collection, Treatment), as.character)) %>%
+  group_by(Species, Collection, Treatment) %>%
+  summarise(TBB = mean(days_to_bb), n_bb = n(), .groups = "drop")
+
+#### 9. Predicted cold hardiness at budbreak
+ch_bb <- deacc_pred %>%
+  inner_join(ch0, by = c("Species", "Collection", "Treatment")) %>%
+  inner_join(tbb, by = c("Species", "Collection", "Treatment")) %>%
+  mutate(CH_bb_model = CH0 + rate_pred * TBB,      # rate from the LL.2 model
+         CH_bb_obs   = CH0 + Slope     * TBB)      # rate measured in that collection (check)
+
+nrow(deacc_pred); nrow(ch_bb)                      # how many combos had all three pieces
+
+#### 10. Averages
+ch_bb_species <- ch_bb %>%
+  group_by(Species) %>%
+  summarise(CH_bb_mean   = round(mean(CH_bb_model,   na.rm = TRUE), 1),
+            CH_bb_sd     = round(sd(CH_bb_model,     na.rm = TRUE), 1),
+            CH_bb_median = round(median(CH_bb_model, na.rm = TRUE), 1),
+            CH_bb_obs    = round(mean(CH_bb_obs,     na.rm = TRUE), 1),
+            n            = n(), .groups = "drop")
+ch_bb_species
+
+ch_bb_treatment <- ch_bb %>%
+  group_by(Species, Treatment) %>%
+  summarise(CH_bb_mean = round(mean(CH_bb_model, na.rm = TRUE), 1),
+            CH_bb_sd   = round(sd(CH_bb_model,   na.rm = TRUE), 1),
+            n          = n(), .groups = "drop")
+ch_bb_treatment
+
+
+
+```
+
+
+
+### TBB Predictions using CH
 
 ```{r Predicted time to budbreak}
 
@@ -2008,16 +3500,16 @@ Figure_psi_final_mean
 
 ## General inputs that can be manually changed
 
-# ch_bb <- c(LALA = -6,
-#            PIMA = -6,
-#            CHCA = -6,
-#            RHGR = -6)
+ch_bb <- c(LALA = -17.8,
+           PIMA = -11.1,
+           CHCA = -15.3,
+           RHGR = -9.5)
 
 
-ch_bb <- c(LALA = -15,
-           PIMA = -12,
-           CHCA = -15,
-           RHGR = -7)
+# ch_bb <- c(LALA = -15,
+#            PIMA = -12,
+#            CHCA = -15,
+#            RHGR = -7)
 
 # I calculated these values above
 
@@ -2200,7 +3692,7 @@ summary(nla)
 
 ```
 
-```{r}
+```{r Predictions all species combined }
 
 ## All species combined: 1:1 figure colored by species 
 
@@ -2265,7 +3757,7 @@ fig_tbb_comb_psi <- ggplot(subset(tbb_comb, in_range), aes(obs_days, TBB_pred)) 
   theme_fig +
   theme(legend.text = element_text(face = "italic", size = 7),
         plot.title  = element_text(size = 8))
-
+fig_tbb_comb_psi 
 
 
 fig_tbb_comb_psi_2 <- ggplot(subset(tbb_comb, in_range), aes(obs_days, TBB_pred)) +
@@ -2286,7 +3778,7 @@ fig_tbb_comb_psi_2 <- ggplot(subset(tbb_comb, in_range), aes(obs_days, TBB_pred)
   labs(x = "Observed days to budbreak", y = NULL) +
   theme_fig +
   theme(legend.text = element_text(face = "italic", size = 7),
-        legend.position = "right",
+        legend.position = "none",
         plot.title  = element_text(size = 8))
 
 fig_tbb_comb_psi_2
@@ -2302,6 +3794,2335 @@ fig_tbb_comb
 
 # ggsave("Figure_TBB_combined.pdf", plot = fig_tbb_comb, width = 6, height = 3,
 #        units = "in", bg = "transparent", dpi = 300)
+
+```
+
+
+```{r Predicting budbreak based on GDD}
+
+# PREDICTED TIME TO BUDBREAK (TBB) FROM THE FORCING (GDD) MODEL
+#
+# TBB = GDD_req / GDD_per_day
+# GDD_req      predicted forcing requirement = exp(predict(from best model for each species), from End_Chill
+# GDD_per_day  GDD accumulated per day in the forcing chamber (base 0 °C), basically 22 GDD per day
+
+
+bb_trt # this is the dataset to use
+
+forcing_temp <- 22                  
+gdd_per_day  <- forcing_temp - 0    
+
+
+## creating a new dataset to predict GDD req
+tbb_gdd <- tbb %>%
+  select(Species, Collection, Season_label, Treatment, Enclosed,
+         End_Chill, obs_days, n_buds, Psi_pred, in_range)
+
+
+## predict the GDD req (log scale!) with each species' model
+tbb_gdd$logGDD_pred <- NA
+tbb_gdd$logGDD_pred[tbb_gdd$Species == "LALA"] <- predict(best_lala, newdata = tbb_gdd[tbb_gdd$Species == "LALA", ])
+tbb_gdd$logGDD_pred[tbb_gdd$Species == "PIMA"] <- predict(best_pima, newdata = tbb_gdd[tbb_gdd$Species == "PIMA", ])
+tbb_gdd$logGDD_pred[tbb_gdd$Species == "CHCA"] <- predict(best_chca, newdata = tbb_gdd[tbb_gdd$Species == "CHCA", ])
+tbb_gdd$logGDD_pred[tbb_gdd$Species == "RHGR"] <- predict(best_rhgr, newdata = tbb_gdd[tbb_gdd$Species == "RHGR", ])
+
+
+## transform to GDD and convert to days
+tbb_gdd <- tbb_gdd %>%
+  mutate(GDD_pred = exp(logGDD_pred),             # predicted forcing requirement (GDD)
+         TBB_pred = GDD_pred / gdd_per_day,       # days to accumulate it
+         TBB_pred = pmin(TBB_pred, obs_cap))      # 90-day limit as observations
+
+summary(tbb_gdd$GDD_pred)
+summary(tbb_gdd$TBB_pred)
+
+
+## Stats: ALL vs PSI25 (can use the same as the TBB based on CH and Kdeacc approach)
+metrics_gdd_all <- tbb_gdd %>%
+  group_by(Species) %>%
+  summarise(version = "All collections", n = n(),
+            r    = cor(TBB_pred, obs_days),
+            RMSE = sqrt(mean((TBB_pred - obs_days)^2)),
+            bias = mean(TBB_pred - obs_days),
+            .groups = "drop")
+
+metrics_gdd_all
+
+metrics_gdd_psi <- tbb_gdd %>%
+  filter(in_range) %>%
+  group_by(Species) %>%
+  summarise(version = paste0("Psi >= ", psi_cut), n = n(),
+            r    = cor(TBB_pred, obs_days),
+            RMSE = sqrt(mean((TBB_pred - obs_days)^2)),
+            bias = mean(TBB_pred - obs_days),
+            .groups = "drop")
+
+tbb_gdd_metrics <- bind_rows(metrics_gdd_all, metrics_gdd_psi) %>%
+  arrange(Species, version) %>%
+  mutate(across(c(r, RMSE, bias), ~ round(.x, 2)))
+tbb_gdd_metrics
+
+
+## 5. Side-by-side: cold hardiness vs forcing approach
+metrics_compare <- bind_rows(
+  tbb_metrics     %>% mutate(approach = "Cold hardiness"),
+  tbb_gdd_metrics %>% mutate(approach = "Forcing (GDD)")) %>%
+  arrange(Species, version, approach)
+metrics_compare
+
+# write.csv(metrics_compare, "TableS_TBB_metrics_compare.csv", row.names = FALSE)
+
+
+## 1:1 figure 
+labels_gdd_all <- metrics_gdd_all %>% mutate(label = sprintf("r == %.2f*','~~RMSE == %.1f~d", r, RMSE))
+
+fig_tbb_gdd_all <- ggplot(tbb_gdd, aes(x= obs_days, y=TBB_pred)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey40", linewidth = 0.4) +
+  geom_point(aes(fill = Treatment), shape = 21, size = 1.6, color = "white", stroke = 0.3) +
+  geom_text(data = labels_gdd_all, aes(x = 0, y = obs_cap, label = label),
+            parse = TRUE, hjust = 0, vjust = 0, size = 3, inherit.aes = FALSE) +
+  facet_wrap(~ Species, nrow = 1, labeller = as_labeller(species_names)) +
+  scale_fill_manual(values = treatment_colors, labels = treatment_labels, name = "Treatment") +
+  scale_x_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  coord_equal(xlim = c(0, 100), ylim = c(0, 100)) +
+  labs(x = "Observed days to budbreak", y = "Predicted days to budbreak") +
+  theme_fig +
+  theme(legend.position = "right")
+
+fig_tbb_gdd_all
+
+fig_tbb_gdd_all/fig_tbb_all
+
+
+
+
+
+## All species combined: 1:1 figure colored by species (GDD/forcing version)
+
+tbb_comb_gdd <- tbb_gdd %>%
+  mutate(Species = factor(as.character(Species), levels = focal_species))
+
+# overall metrics (all species pooled)
+metrics_comb_gdd <- bind_rows(
+  tbb_comb_gdd %>%
+    summarise(version = "All collections", n = n(),
+              r    = cor(TBB_pred, obs_days),
+              RMSE = sqrt(mean((TBB_pred - obs_days)^2)),
+              bias = mean(TBB_pred - obs_days)),
+  tbb_comb_gdd %>%
+    filter(in_range) %>%
+    summarise(version = paste0("Psi >= ", psi_cut), n = n(),
+              r    = cor(TBB_pred, obs_days),
+              RMSE = sqrt(mean((TBB_pred - obs_days)^2)),
+              bias = mean(TBB_pred - obs_days)))
+metrics_comb_gdd %>% mutate(across(c(r, RMSE, bias), ~ round(.x, 2)))
+
+lab_comb_all_gdd <- sprintf("r == %.2f*','~~RMSE == %.1f~d", metrics_comb_gdd$r[1], metrics_comb_gdd$RMSE[1])
+lab_comb_psi_gdd <- sprintf("r == %.2f*','~~RMSE == %.1f~d", metrics_comb_gdd$r[2], metrics_comb_gdd$RMSE[2])
+
+show_sp_lines <- FALSE    # TRUE = add one regression line per species
+
+# all collections
+fig_tbb_comb_all_gdd <- ggplot(tbb_comb_gdd, aes(obs_days, TBB_pred)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey40", linewidth = 0.4) +
+  (if (show_sp_lines)
+     geom_smooth(aes(color = Species), method = "lm", se = FALSE, linewidth = 0.6)) +
+  geom_point(aes(fill = Species), shape = 21, size = 1.8, color = "white", stroke = 0.3) +
+  annotate("text", x = 0, y = obs_cap, label = lab_comb_all_gdd,
+           parse = TRUE, hjust = 0, vjust = 0, size = 3) +
+  scale_fill_manual(values = species_pal, labels = species_names, name = NULL) +
+  scale_color_manual(values = species_pal, guide = "none") +
+  scale_x_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  coord_equal(xlim = c(0, 100), ylim = c(0, 100)) +
+  labs(x = "Observed days to budbreak", y = "Predicted days to budbreak",
+       title = "All collections") +
+  theme_fig +
+  theme(legend.text = element_text(face = "italic", size = 7),
+        plot.title  = element_text(size = 8))
+
+fig_tbb_comb_all_gdd
+
+# Psi >= psi_cut
+
+fig_tbb_comb_psi_gdd <- ggplot(subset(tbb_comb_gdd, in_range), aes(obs_days, TBB_pred)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey40", linewidth = 0.4) +
+  (if (show_sp_lines)
+     geom_smooth(aes(color = Species), method = "lm", se = FALSE, linewidth = 0.6)) +
+  geom_point(aes(fill = Species), shape = 21, size = 1.8, color = "white", stroke = 0.3) +
+  annotate("text", x = 0, y = obs_cap, label = lab_comb_psi_gdd,
+           parse = TRUE, hjust = 0, vjust = 0, size = 3) +
+  scale_fill_manual(values = species_pal, labels = species_names, name = NULL) +
+  scale_color_manual(values = species_pal, guide = "none") +
+  scale_x_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  coord_equal(xlim = c(0, 100), ylim = c(0, 100)) +
+  labs(x = "Observed days to budbreak", y = NULL,
+       title = bquote(Psi[deacc] >= .(psi_cut))) +
+  theme_fig +
+  theme(legend.text = element_text(face = "italic", size = 7),
+        plot.title  = element_text(size = 8))
+fig_tbb_comb_psi_gdd 
+
+
+fig_tbb_comb_psi_2_gdd <- ggplot(subset(tbb_comb_gdd, in_range), aes(obs_days, TBB_pred)) +
+  # geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey40", linewidth = 0.4) +
+  
+  annotate("segment", x = 0, y = 0, xend = 90, yend = 90,
+           linetype = "dashed", color = "grey40", linewidth = 0.4) +
+  
+  
+  geom_point(aes(fill = Species), shape = 21, size = 1.8, color = "white", stroke = 0.3) +
+  # annotate("text", x = 0, y = obs_cap, label = lab_comb_psi,
+  #          parse = TRUE, hjust = 0, vjust = 0, size = 3) +
+  scale_fill_manual(values = species_pal, labels = species_names, name = NULL) +
+  scale_color_manual(values = species_pal, guide = "none") +
+  scale_x_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  coord_equal(xlim = c(0, 90), ylim = c(0, 90)) +
+  labs(x = "Observed days to budbreak", y = NULL) +
+  theme_fig +
+  theme(legend.text = element_text(face = "italic", size = 7),
+        legend.position = "none",
+        plot.title  = element_text(size = 8))
+
+fig_tbb_comb_psi_2_gdd
+
+
+
+fig_tbb_comb_psi_gdd+fig_tbb_comb_psi
+
+
+### Pred vs pred 
+
+tbb_comb_gdd #fig_tbb_comb_psi_gdd
+str(tbb_comb_gdd)
+
+tbb_comb #fig_tbb_comb_psi
+str(tbb_comb)
+
+keys <- c("Species", "Collection", "Season_label", "Treatment")
+
+## 1. add "_GDD" to every column except the keys
+tbb_comb_gdd2 <- tbb_comb_gdd
+rename_these  <- !(names(tbb_comb_gdd2) %in% keys)
+names(tbb_comb_gdd2)[rename_these] <- paste0(names(tbb_comb_gdd2)[rename_these], "_GDD")
+names(tbb_comb_gdd2)            # check
+
+## 2. check the keys identify each row only once (should return 0 rows in both)
+tbb_comb      %>% count(Species, Collection, Season_label, Treatment) %>% filter(n > 1)
+tbb_comb_gdd2 %>% count(Species, Collection, Season_label, Treatment) %>% filter(n > 1)
+
+## 3. merge
+tbb_both <- left_join(tbb_comb, tbb_comb_gdd2, by = keys)
+
+nrow(tbb_both)                  # should be 353
+names(tbb_both)
+
+
+
+fig_tbb_comb_psi_gdd+fig_tbb_comb_psi
+
+
+ggplot(data=tbb_both, aes(x=TBB_pred_GDD, y=TBB_pred)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey40", linewidth = 0.4) +
+
+  annotate("segment", x = 0, y = 0, xend = 90, yend = 90,
+           linetype = "dashed", color = "grey40", linewidth = 0.4) +
+  
+  geom_point(aes(fill =Species), shape = 21, size = 1.8, color = "white", stroke = 0.3) +
+  # annotate("text", x = 0, y = obs_cap, label = lab_comb_psi,
+  #          parse = TRUE, hjust = 0, vjust = 0, size = 3) +
+  scale_fill_manual(values = species_pal, labels = species_names, name = NULL) +
+  scale_color_manual(values = species_pal, guide = "none") +
+  scale_x_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  coord_equal(xlim = c(0, 90), ylim = c(0, 90)) +
+  labs(x = "GDD", y = "TBB") +
+  theme_fig +
+  theme(legend.text = element_text(face = "italic", size = 7),
+        legend.position = "none",
+        plot.title  = element_text(size = 8))
+
+
+Pred_vs_pred_fig <- ggplot(subset(tbb_both, in_range), aes(x=TBB_pred_GDD, y=TBB_pred)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey40", linewidth = 0.4) +
+
+  annotate("segment", x = 0, y = 0, xend = 90, yend = 90,
+           linetype = "dashed", color = "grey40", linewidth = 0.4) +
+
+  
+  geom_point(aes(fill = Species), shape = 21, size = 1.8, color = "white", stroke = 0.3) +
+  # annotate("text", x = 0, y = obs_cap, label = lab_comb_psi,
+  #          parse = TRUE, hjust = 0, vjust = 0, size = 3) +
+  # geom_smooth(aes(color=Species), method="lm", se=F) +
+  # geom_smooth(color="black", linewidth=2, span=20, se=F) +
+  # scale_fill_manual(values = trt_cols, labels = species_names, name = NULL) +
+  # scale_color_manual(values = trt_cols, guide = "none") +
+  
+  scale_fill_manual(values = species_pal, labels = species_names, name = NULL) +
+  scale_color_manual(values = species_pal, guide = "none") +
+  
+  scale_x_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  coord_equal(xlim = c(0, 90), ylim = c(0, 90)) +
+  # facet_grid(~Season_label)+
+  labs(x = "GDD-Chill relationship predictions", y = "TBB framework predictions") +
+  theme_fig +
+  theme(legend.text = element_text(face = "italic", size = 7),
+        legend.position = "none",
+        plot.title  = element_text(size = 8))
+
+Pred_vs_pred_fig
+
+
+
+# str(tbb_both)
+ggplot(subset(tbb_both, in_range)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey40", linewidth = 0.4) +
+
+  annotate("segment", x = 0, y = 0, xend = 90, yend = 90,
+           linetype = "dashed", color = "grey40", linewidth = 0.4) +
+
+    geom_point(aes(y=TBB_pred, x=obs_days, fill=Species), shape = 21, size = 1.8, color = "black", stroke = 0.3) +
+  geom_point(aes(y=TBB_pred_GDD, x=obs_days_GDD, fill=Species), shape = 21, size = 1.8, color = "white", stroke = 0.3) +
+  geom_smooth(aes(y=TBB_pred, x=obs_days), 
+              method="lm", 
+              color="blue", se=F, span=20)+
+  geom_smooth(aes(y=TBB_pred_GDD, x=obs_days_GDD),
+              method="lm", 
+              color="black", se=F, span=20)+
+
+  scale_fill_manual(values = species_pal, labels = species_names, name = NULL) +
+  scale_color_manual(values = species_pal, guide = "none") +
+  scale_x_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  coord_equal(xlim = c(0, 90), ylim = c(0, 90)) +
+  labs(x = "Pred", y = "Obs") +
+  theme_fig +
+  theme(legend.text = element_text(face = "italic", size = 7),
+        legend.position = "none",
+        plot.title  = element_text(size = 8))
+
+
+  
+
+
+```
+
+
+
+
+```{r Main figures}
+
+#### Figure 2 ####
+
+bb_two_extremes <- ggplot(subset(season_C, Species == "LALA" & Treatment %in% c("0", "9")),
+                          aes(Day_of_season, days_to_bb, group = Treatment)) +
+  geom_point(aes(fill = Treatment), shape = 21, size = 0.9, alpha = 0.4) +
+  stat_summary(fun.min = function(x) quantile(x, 0.25), fun.max = function(x) quantile(x, 0.75),
+               geom = "ribbon", aes(fill = Treatment), alpha = 0.15, color = NA) +
+  stat_summary(fun = mean, geom = "line", aes(color = Treatment), linewidth = 1.2) +
+  stat_summary(fun = mean, geom = "point", aes(fill = Treatment), shape = 21, size = 2.0, color = "white") +
+  scale_color_manual(values = treatment_colors) +
+  scale_fill_manual(values = treatment_colors) +
+  scale_x_continuous(breaks = season_breaks, labels = season_labels, guide = guide_axis(cap = "both")) +
+  scale_y_continuous(limits = c(0, 60), breaks = seq(0, 60, 20), guide = guide_axis(cap = "both")) +
+  # facet_grid(~Collection)+
+  labs(x = "Season 2023-2024", y = "Time to budbreak (days)") +
+  theme_fig + 
+  theme(plot.title = element_text(face = "italic", size = 7))+
+  coord_cartesian(ylim = c(0, 60), xlim = c(40, 270))
+
+bb_two_extremes
+
+
+bb_all_years_corr_lala <- bb_all_years_corr2 %>% 
+  filter(Species == "LALA" & Collection == c("CF"))
+    
+
+fig_slopes_bb_LALA_CF <-
+  ggplot(subset(bb_all_years_corr2, Species == "LALA" & Collection == c("CF")),
+         aes(as.numeric(Corrected_T), GDD_req)) +
+  
+  geom_vline(xintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+
+  geom_beeswarm(data = subset(budbreak_corr3, Species == "LALA" & Collection == c("CF")),
+                aes(color = Treatment), size = 0.6, alpha = 0.4, cex=0.4, priority = "descending") +
+  
+  geom_point(data = subset(budbreak_corr3, Species == "LALA" & Collection == c("CF")),
+             aes(shape=CO2), stat = "summary",
+             size = 2, color = "white", alpha = 0.95) +
+  
+    geom_point(data = subset(budbreak_corr3, Species == "LALA" & Collection == c("CF")),
+             aes(color = Treatment, shape=CO2), stat = "summary",
+             size = 1.6, alpha = 0.95) +
+  
+  scale_y_continuous(limits = c(0, 2300), breaks = seq(0, 2000, 250),
+                     guide = guide_axis(cap = "both"))+
+  geom_smooth(method = "lm", se = TRUE, color = "grey20", fill = "grey70",
+              linewidth = 1.2, alpha = 0.15)+
+  # stat_poly_eq(aes(label = after_stat(eq.label)), formula = y ~ x,
+  #              label.x = 0.05, label.y = 0.97, size = 1.6, parse = TRUE)+
+  # stat_poly_eq(aes(label = after_stat(p.value.label)), formula = y ~ x,
+  #              label.x = 0.05, label.y = 0.89, size = 1.6, parse = TRUE)+
+  scale_x_continuous(limits = c(-2, 11.5),
+                     breaks = c(-1.8, 0, 2.25, 4.5, 6.75, 9, 11.25),
+                     labels = c("Amb", "+0°C", "+2.25°C", "+4.5°C", "+6.75°C", "+9°C", "+11.25°C"), guide  = guide_axis(cap = "both"))+
+  scale_color_manual(values = trt_cols)+
+  scale_fill_manual(values = trt_cols)+
+  
+  coord_cartesian(ylim = c(250, 1000)) +
+
+  labs(x = "Warming treatment", y = "GDD required to budbreak (Tbase °C)")+
+  theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_slopes_bb_LALA_CF
+
+
+fig_slopes_bb_LALA_CF_2 <-
+  ggplot(subset(bb_all_years_corr2, Species == "LALA" & Collection == c("CF")),
+         aes(as.numeric(Corrected_T), GDD_req)) +
+  
+  geom_vline(xintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+
+  geom_beeswarm(data = subset(budbreak_corr3, Species == "LALA" & Collection == c("CF")),
+                aes(color = Treatment), size = 0.6, alpha = 0.4, cex=0.4, priority = "descending") +
+  
+  geom_point(data = subset(budbreak_corr3, Species == "LALA" & Collection == c("CF")),
+             aes(shape=CO2), stat = "summary",
+             size = 2, color = "white", alpha = 0.95) +
+  
+    geom_point(data = subset(budbreak_corr3, Species == "LALA" & Collection == c("CF")),
+             aes(color = Treatment, shape=CO2), stat = "summary",
+             size = 1.6, alpha = 0.95) +
+  
+  scale_y_continuous(limits = c(0, 1200), breaks = seq(0, 2100, 300),
+                     guide = guide_axis(cap = "both"))+
+  geom_smooth(method = "lm", se = TRUE, color = "grey20", fill = "grey70",
+              linewidth = 1.2, alpha = 0.15)+
+  # stat_poly_eq(aes(label = after_stat(eq.label)), formula = y ~ x,
+  #              label.x = 0.05, label.y = 0.97, size = 1.6, parse = TRUE)+
+  # stat_poly_eq(aes(label = after_stat(p.value.label)), formula = y ~ x,
+  #              label.x = 0.05, label.y = 0.89, size = 1.6, parse = TRUE)+
+  scale_x_continuous(limits = c(-2, 11.5),
+                     breaks = c(-1.8, 0, 2.25, 4.5, 6.75, 9, 11.25),
+                     labels = c("Amb", "+0°C", "+2.25°C", "+4.5°C", "+6.75°C", "+9°C", "+11.25°C"), guide  = guide_axis(cap = "both"))+
+  scale_color_manual(values = trt_cols)+
+  scale_fill_manual(values = trt_cols)+
+  
+  coord_cartesian(ylim = c(300, 930)) +
+
+  labs(x = "Warming treatment", y = NULL)+
+  theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"),
+        axis.title.x = element_blank(),
+        axis.text.x  = element_blank(),
+        axis.ticks.x = element_blank(),
+        axis.line.x  = element_blank())
+
+fig_slopes_bb_LALA_CF_2
+
+
+fig_slopes_bb_LALA_CM <-
+  ggplot(subset(bb_all_years_corr2, Species == "LALA" & Collection == c("CM")),
+         aes(as.numeric(Corrected_T), GDD_req)) +
+  
+  geom_vline(xintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+
+  geom_beeswarm(data = subset(budbreak_corr3, Species == "LALA" & Collection == c("CM")),
+                aes(color = Treatment), size = 0.6, alpha = 0.4, cex=0.4, priority = "descending") +
+  
+  geom_point(data = subset(budbreak_corr3, Species == "LALA" & Collection == c("CM")),
+             aes(shape=CO2), stat = "summary",
+             size = 2, color = "white", alpha = 0.95) +
+  
+    geom_point(data = subset(budbreak_corr3, Species == "LALA" & Collection == c("CM")),
+             aes(color = Treatment, shape=CO2), stat = "summary",
+             size = 1.6, alpha = 0.95) +
+  
+  scale_y_continuous(limits = c(0, 2300), breaks = seq(0, 2000, 50),
+                     guide = guide_axis(cap = "both"))+
+  geom_smooth(method = "lm", se = TRUE, color = "grey20", fill = "grey70",
+              linewidth = 1.2, alpha = 0.15)+
+  stat_poly_eq(aes(label = after_stat(eq.label)), formula = y ~ x,
+               label.x = 0.05, label.y = 0.97, size = 1.6, parse = TRUE)+
+  stat_poly_eq(aes(label = after_stat(p.value.label)), formula = y ~ x,
+               label.x = 0.05, label.y = 0.89, size = 1.6, parse = TRUE)+
+  scale_x_continuous(limits = c(-2, 11.5),
+                     breaks = c(-1.8, 0, 2.25, 4.5, 6.75, 9, 11.25),
+                     labels = c("Amb", "+0°C", "+2.25°C", "+4.5°C", "+6.75°C", "+9°C", "+11.25°C"), guide  = guide_axis(cap = "both"))+
+  scale_color_manual(values = trt_cols)+
+  scale_fill_manual(values = trt_cols)+
+  
+  coord_cartesian(ylim = c(-1, 200)) +
+
+  labs(x = "Warming treatment", y = "GDD required to budbreak (Tbase °C)")+
+  theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_slopes_bb_LALA_CM
+
+
+fig_slopes_bb_LALA_CM_2 <-
+  ggplot(subset(bb_all_years_corr2, Species == "LALA" & Collection == c("CM")),
+         aes(as.numeric(Corrected_T), GDD_req)) +
+  
+  geom_vline(xintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+
+  geom_beeswarm(data = subset(budbreak_corr3, Species == "LALA" & Collection == c("CM")),
+                aes(color = Treatment), size = 0.6, alpha = 0.4, cex=0.4, priority = "descending") +
+  
+  geom_point(data = subset(budbreak_corr3, Species == "LALA" & Collection == c("CM")),
+             aes(shape=CO2), stat = "summary",
+             size = 2, color = "white", alpha = 0.95) +
+  
+    geom_point(data = subset(budbreak_corr3, Species == "LALA" & Collection == c("CM")),
+             aes(color = Treatment, shape=CO2), stat = "summary",
+             size = 1.6, alpha = 0.95) +
+  
+  scale_y_continuous(limits = c(0, 200), breaks = seq(0, 200, 100),
+                     guide = guide_axis(cap = "both"))+
+  geom_smooth(method = "lm", se = TRUE, color = "grey20", fill = "grey70",
+              linewidth = 1.2, alpha = 0.15)+
+  # stat_poly_eq(aes(label = after_stat(eq.label)), formula = y ~ x,
+  #              label.x = 0.05, label.y = 0.97, size = 1.6, parse = TRUE)+
+  # stat_poly_eq(aes(label = after_stat(p.value.label)), formula = y ~ x,
+  #              label.x = 0.05, label.y = 0.89, size = 1.6, parse = TRUE)+
+  scale_x_continuous(limits = c(-2, 11.5),
+                     breaks = c(-1.8, 0, 2.25, 4.5, 6.75, 9, 11.25),
+                     labels = c("Amb", "+0°C", "+2.25°C", "+4.5°C", "+6.75°C", "+9°C", "+11.25°C"), guide  = guide_axis(cap = "both"))+
+  scale_color_manual(values = trt_cols)+
+  scale_fill_manual(values = trt_cols)+
+  
+  coord_cartesian(ylim = c(-0, 200)) +
+
+  labs(x = "Warming treatment", y = NULL)+
+  theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_slopes_bb_LALA_CM_2
+
+
+fig_slopes_bb_LALA_BOTH <- (fig_slopes_bb_LALA_CF_2 + fig_slopes_bb_LALA_CM_2) +
+  plot_layout(heights = c(3, 1)) 
+fig_slopes_bb_LALA_BOTH
+
+
+fig_model_pooled <- ggplot(sens_model, aes(x = day_of_season, y = slope_gdd)) +
+  
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.1) +
+  
+  geom_segment(data = season_lines, inherit.aes = FALSE,
+               aes(x = x, xend = x, y = -Inf, yend = 0),
+               linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  geom_ribbon(data = pred_SP, inherit.aes = FALSE,
+              aes(x = day_of_season, ymin = lwr, ymax = upr),
+              fill = "grey70", alpha = 0.3) +
+  
+  geom_line(data = pred_SP, aes(y = fit), color = "grey10", linewidth = 1.2) +
+  geom_point(size = 2.0, color = "gray10") +
+  geom_point(aes(color = Species), size = 1.5) +
+  # annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 2,
+  #          label = paste0("R\u00b2 = ", round(summary(best_SP)$r.squared, 2))) +
+  
+  scale_x_continuous(breaks = day_breaks, labels = day_labels,
+                     guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(-60,60, 20),
+                     guide = guide_axis(cap = "both")) +
+  
+  coord_cartesian(ylim = c(-60, 60), xlim = c(40, 270)) +
+  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+  labs(x = "Collection date", y = slope_ylab) +
+  theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_model_pooled
+
+Figure_2 <- (bb_two_extremes | fig_slopes_bb_LALA_BOTH | fig_model_pooled) +
+  plot_layout(widths = c(1.5, 1, 2)) 
+Figure_2
+
+# ggsave("Figure_2_v8.pdf", plot = Figure_2, width = 7.2, height = 3.0, units = "in", bg = "transparent", dpi = 300, path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
+
+#### Figure 3 ####
+coll_colors <- c("CB" = "#9BBDAC", "CF" = "#DCCC4E", "CI" = "#E3AF0E",
+                      "CK" = "#EA8903")
+    
+## Figure: L. laricina, 2023-24, +0 vs +9 C
+fig3_colls <- c("SPRCB", "SPRCF", "SPRCI", "SPRCK")          # Sep 21, Nov 19, Jan 23, Feb 24
+
+ICH_colls <- all.peaks.reduced_NO %>%
+  filter(Species == "LALA" & Treatment %in% c("0", "9") & Collection %in% fig3_colls)
+
+# levels(as.factor(ICH_colls$Collection))
+
+ICH_colls_avg <- ICH_colls %>%
+  group_by(Species, Treatment, Collection, deacc.days) %>%
+  summarize(mean(LTE)) %>%
+  ungroup()
+
+
+
+Deacc_treat_SeasonC2 <- ggplot(subset(all.peaks.reduced_NO,
+                                      Species == "LALA" & Treatment %in% c("0", "9") &
+                                      Collection %in% fig3_colls),
+                               aes(deacc.days, LTE)) +
+  geom_smooth(aes(group = Collection), method = "lm", se = FALSE, linewidth = 1.2,
+              color = "black", formula = my.formula) +
+  geom_smooth(aes(color = Collection), method = "lm", se = FALSE, linewidth = 1.0,
+              formula = my.formula) +
+  scale_color_manual(values = c("#9BBDAC", "#DCCC4E", "#E3AF0E", "#EA8903"),
+                     labels = c("i (Sep 21)", "ii (Nov 19)", "iii (Jan 23)", "iv (Feb 24)")) +
+  scale_x_continuous(breaks = seq(0, 15, 5), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(-35, 0, 5), guide = guide_axis(cap = "both")) +
+  coord_cartesian(xlim = c(0, 16), ylim = c(-35, 0)) +
+  
+  # facet_wrap(~ Treatment, labeller = as_labeller(treatment_labels), axes = "all_y", axis.labels ="margins") +
+  
+    facet_wrap(~ Treatment, labeller = as_labeller(treatment_labels), axes = "all_y") +
+  
+  labs(x = "Forcing Time (days)", y = "Cold hardiness (\u00b0C)", color = "Collection") +
+  theme_fig + 
+  theme(legend.position = "none", 
+        strip.text = element_text(face = "plain"),
+        axis.text.x = element_text(angle = 0, hjust = 0.5))
+
+Deacc_treat_SeasonC2
+
+
+levels(wchill_trt$Treatment)
+levels(wchill_trt$Height)
+
+base_dat <- deacc %>% filter(Species == "LALA", Season_label %in% model_seasons,
+                             Treatment %in% c("0", "9"))
+hl_dat   <- base_dat %>% filter(Collection %in% c("CB", "CF", "CI", "CK"))
+
+chill_c_dat <- wchill_trt %>% filter(Season_label == "2023-24" & Treatment == c("0","9") & Height == c("Overstory (2 m)"),
+         Date >= as.Date("2023-08-01"),
+         Date <= as.Date("2024-03-05"))
+    
+
+
+Chill_Season_extremes <- ggplot(subset(chill_c_dat),
+                        aes(Date, End_Chill, color = Treatment, group = Treatment)) +
+
+  geom_line(linewidth = 1.2, color = "black", alpha=1) +
+  geom_line(linewidth = 1.0, alpha=1) +
+  
+  geom_point(data=hl_dat, aes(x=Collection_Date, y=End_Chill, fill=Collection), size=2, shape=21, stroke=0.7, color="gray10")+
+
+  scale_color_manual(values = treatment_colors) +
+  scale_fill_manual(values = coll_colors) +
+
+  scale_x_date(date_breaks = "1 month", date_labels = "%b", guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 120, 30), guide = guide_axis(cap = "both")) +
+  # coord_cartesian(ylim = c(0, 140)) +
+  
+  coord_cartesian(xlim = as.Date(c("2023-08-01", "2024-03-05")),
+                ylim = c(0, 90)) +
+
+  labs(x = "Month", y = "Accumulated chill (portions)") +
+  theme_fig + 
+  theme(strip.text = element_text(face = "plain"))
+
+Chill_Season_extremes
+
+
+## Figure: deacclimation rate, +0 vs +9 C 
+base_dat <- deacc %>% filter(Species == "LALA", Season_label %in% model_seasons,
+                             Treatment %in% c("0", "9"))
+hl_dat   <- base_dat %>% filter(Collection %in% c("CB", "CF", "CI", "CK"))
+
+Slope_lala_date <- ggplot(data = hl_dat, aes(x=Day_of_season, y=Slope, color = Treatment)) +
+  
+  geom_smooth(method = "loess", se = FALSE, span = 1, linewidth = 1.2, formula = my.formula) +
+  geom_point(data = hl_dat, aes(fill = Collection), shape = 21, size = 2, stroke = 0.7, color="gray10") +
+  
+  scale_color_manual(values = treatment_colors) +
+  scale_fill_manual(values = coll_colors) +
+  scale_x_continuous(breaks = season_breaks, labels = season_labels, guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 4, 1), guide = guide_axis(cap = "both")) +
+  
+  # coord_cartesian(ylim = c(0, 3)) +
+    
+  coord_cartesian(xlim = c(30, 300),
+                ylim = c(0, 3)) +
+  
+  labs(x = "Time of the year", y = "Deacclimation Rate (\u00b0C/day)") +
+  theme_fig
+
+Slope_lala_date
+
+
+fig_model_pooled_deacc <- ggplot(deacc_force_outliers, aes(x = day_of_season, y = slope_deacc)) +
+  
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+           fill = "#336666", alpha = 0.1) +
+  
+  geom_segment(data = season_lines_D, inherit.aes = FALSE,
+               aes(x = x, xend = x, y = -Inf, yend = 0),
+               linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  geom_ribbon(data = pred_D, inherit.aes = FALSE,
+              aes(x = day_of_season, ymin = lwr, ymax = upr),
+              fill = "grey70", alpha = 0.3) +
+  
+  geom_line(data = pred_D, aes(y = fit), color = "grey20", linewidth = 0.8) +
+  geom_point(size = 1.5, color = "gray10") +
+  geom_point(aes(color = Species), size = 1.2) +
+  # annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 2,
+  #          label = paste0("R\u00b2 = ", round(summary(best_SP)$r.squared, 2))) +
+  
+  scale_x_continuous(breaks = day_breaks_D, labels = day_labels_D,
+                     guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(-0.2,0.2, 0.05),
+                     guide = guide_axis(cap = "both")) +
+  
+  coord_cartesian(ylim = c(-0.1, 0.1), xlim = c(40, 270)) +
+  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+  labs(x = "Collection date", y = slope_ylab_deacc)+
+   theme_small +
+  theme(legend.position = "none", 
+        legend.text = element_text(face = "italic"))
+
+fig_model_pooled_deacc
+
+
+fig_conceptual_deacc <- (Deacc_treat_SeasonC2 | Slope_lala_date | fig_model_pooled_deacc) +
+  plot_layout(widths = c(1.5, 1.5, 2))
+
+fig_conceptual_deacc
+
+# ggsave("fig_conceptual_deacc_v8.pdf", plot = fig_conceptual_deacc, width = 7.2, height = 3.0, units = "in", bg = "transparent", dpi = 300, path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
+
+#### Figure 4 ####
+
+str(wchill_trt)
+
+Chill_All_Seasons <- ggplot(subset(wchill_trt, Season_label %in% model_seasons),
+                            aes(Date, End_Chill, color = Treatment, group = Treatment)) +
+  geom_line(linewidth = 1.5, color = "black") +
+  geom_line(linewidth = 1.2) +
+  facet_grid(Height ~ Season_label, scales = "free_x") +
+  scale_color_manual(values = treatment_colors) +
+  scale_x_date(date_breaks = "2 month", date_labels = "%b", guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 140, 20), guide = guide_axis(cap = "both")) +
+  coord_cartesian(ylim = c(0, 145)) +
+  labs(x = "Month", y = "Accumulated chill (portions)") +
+  theme_fig + theme(strip.text = element_text(face = "plain"))
+
+Chill_All_Seasons
+
+
+
+
+n_seasons <- length(model_seasons)
+
+chill_avg <- wchill_trt %>%
+  filter(Season_label %in% model_seasons) %>%
+  group_by(Season_label) %>%
+  mutate(day_of_season = as.numeric(Date - min(Date)),
+         season_start  = min(Date)) %>%
+  ungroup() %>%
+  group_by(Height, Treatment, day_of_season) %>%
+  summarise(mean_chill = mean(End_Chill, na.rm = TRUE),
+            se_chill   = sd(End_Chill, na.rm = TRUE) / sqrt(n()),
+            n          = n(),
+            start_md   = format(first(season_start), "%m-%d"),
+            .groups = "drop") %>%
+  filter(n == n_seasons) %>%                       # keep only days present in every season
+  mutate(Date_plot = as.Date(paste0("2000-", start_md)) + day_of_season)
+
+
+levels(chill_avg$Height)
+
+Chill_Avg_Seasons <- ggplot(chill_avg,
+                            aes(Date_plot, mean_chill, color = Treatment, group = Treatment)) +
+  # geom_ribbon(aes(ymin = mean_chill - se_chill, ymax = mean_chill + se_chill, fill = Treatment),
+  #             color = NA, alpha = 0.15) +
+  geom_vline(xintercept = as.Date("2000-12-01"),linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  geom_vline(xintercept = as.Date("2001-03-01"),linetype = "dashed", color = "grey50", linewidth = 0.4) +
+
+
+  
+  geom_line(linewidth = 1.5, color = "black") +
+  geom_line(linewidth = 1.2) +
+  facet_wrap(~ Height, nrow = 1) +
+  scale_color_manual(values = treatment_colors) +
+  # scale_fill_manual(values = treatment_colors) +
+  scale_x_date(date_breaks = "1 month", date_labels = "%b", guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 140, 20), guide = guide_axis(cap = "both")) +
+  coord_cartesian(ylim = c(0, 145), xlim = c(as.Date("2000-08-25"), as.Date("2001-05-06"))) +
+  labs(x = "Month", y = "Mean accumulated chill (portions)") +
+  theme_fig + 
+  theme(strip.text = element_text(face = "plain"))
+
+Chill_Avg_Seasons
+
+
+# ggsave("Chill_Avg_Seasons_PFG_v1.pdf", plot = Chill_Avg_Seasons, width = 4.0, height = 2.5, units = "in", bg = "transparent", dpi = 300, path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
+
+chill_avg_2m <- chill_avg %>%
+  filter(Height == "Overstory (2 m)")
+
+Chill_Avg_Seasons_2m <- ggplot(chill_avg_2m,
+                            aes(Date_plot, mean_chill, color = Treatment, group = Treatment)) +
+  # geom_ribbon(aes(ymin = mean_chill - se_chill, ymax = mean_chill + se_chill, fill = Treatment),
+  #             color = NA, alpha = 0.15) +
+  geom_vline(xintercept = as.Date("2000-12-01"),linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  geom_vline(xintercept = as.Date("2001-03-01"),linetype = "dashed", color = "grey50", linewidth = 0.4) +
+
+
+  
+  geom_line(linewidth = 1.5, color = "black") +
+  geom_line(linewidth = 1.2) +
+  # facet_wrap(~ Height, nrow = 1) +
+  scale_color_manual(values = treatment_colors) +
+  # scale_fill_manual(values = treatment_colors) +
+  scale_x_date(date_breaks = "1 month", date_labels = "%b", guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 140, 20), guide = guide_axis(cap = "both")) +
+  coord_cartesian(ylim = c(0, 145), xlim = c(as.Date("2000-08-25"), as.Date("2001-05-06"))) +
+  labs(x = "Month", y = "Mean accumulated chill (portions)") +
+  theme_fig + 
+  theme(strip.text = element_text(face = "plain"))
+
+Chill_Avg_Seasons_2m
+
+
+# ggsave("Chill_Avg_Seasons_v3.pdf", plot = Chill_Avg_Seasons_2m, width = 2.5, height = 2.5, units = "in", bg = "transparent", dpi = 300, path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
+
+
+chill_totals <- wchill_trt %>%
+  filter(Season_label %in% model_seasons) %>%
+  group_by(Height, Treatment, Season_label) %>%
+  summarise(total_chill = max(End_Chill, na.rm = TRUE), .groups = "drop") %>%
+  mutate(warming = as.numeric(as.character(Treatment)))
+
+# Overall slope (both heights, all seasons)
+m_all <- lm(total_chill ~ warming, data = chill_totals)
+summary(m_all)
+
+m_all <- lm(total_chill ~ warming+Height, data = chill_totals)
+summary(m_all)
+
+m_all <- lm(total_chill ~ warming*Height, data = chill_totals)
+summary(m_all)
+
+m_slopes <- lm(total_chill ~ Height + Height:warming, data = chill_totals)
+summary(m_slopes)$coefficients
+anova(m_slopes)
+
+m_mix <- lmer(total_chill ~ warming * Height + (1 | Season_label), data = chill_totals)
+summary(m_mix)
+anova(m_mix)
+
+
+# Slope per height
+chill_totals %>%
+  group_by(Height) %>%
+  group_modify(~ broom::tidy(lm(total_chill ~ warming, data = .x))) %>%
+  filter(term == "warming")
+
+chill_totals %>%
+  group_by(Height) %>%
+  group_modify(~ broom::tidy(lm(total_chill ~ warming + Season_label, data = .x))) %>%
+  filter(term == "warming")
+
+chill_totals %>% group_by(Height, Treatment) %>%
+     summarise(mean_total = mean(total_chill), sd = sd(total_chill), .groups = "drop")
+   
+   
+
+#### Figure 5 ####
+
+fig_log2 <- ggplot(pred_sp, aes(End_Chill, GDD_req, color = Species, fill = Species))+
+  
+  geom_hline(yintercept = 330, color = "gray60", linetype = "dotted", linewidth = 0.4)+
+  
+  (if (show_points)
+     geom_point(data = dat_fit, aes(End_Chill, GDD_req, color = Species),
+                inherit.aes = FALSE, alpha = 0.25, size = 0.8, show.legend = FALSE)) +
+  geom_ribbon(aes(ymin = lwr, ymax = upr), alpha = 0.15, color = NA) +
+  geom_line(linewidth = 1.2) +
+  scale_color_manual(values = species_pal, labels = sp_names, name = NULL) +
+  scale_fill_manual(values  = species_pal, labels = sp_names, name = NULL) +
+  x_scale_chill +
+  (if (show_points) y_scale_gdd else
+     scale_y_continuous(limits = c(0, 1200), breaks = seq(0, 1200, 300),
+                        guide = guide_axis(cap = "both"))) +
+  labs(x = "Accumulated Chill\n(portions)", y = y_lab_gdd) +
+  theme_fig +
+  theme(legend.position        = "none",
+        legend.position.inside = c(0.75, 0.82),
+        legend.text            = element_text(face = "italic", size = 7),
+        legend.key.size        = unit(0.35, "cm"),
+        legend.background      = element_blank())
+fig_log2
+
+#all species together
+fig_psi_compare_v2 <- ggplot(pred_psi, aes(End_Chill, Psi, color = Species, fill = Species)) +
+  geom_hline(yintercept = 0.88, color = "gray60", linetype = "dotted", linewidth = 0.4) +
+  geom_ribbon(aes(ymin = lwr, ymax = upr), alpha = 0.15, color = NA) +
+  geom_line(linewidth = 1.2) +
+  scale_color_manual(values = species_pal, guide = "none") +
+  scale_fill_manual(values  = species_pal, guide = "none") +
+  x_psi + y_psi +
+  
+  coord_cartesian(xlim = c(0, 120), ylim = c(0, 1.25)) +
+  
+  labs(x = "Accumulated Chill\n(portions)", y = y_lab_psi) +
+  theme_fig +
+  theme(legend.position        = "none",
+        legend.position.inside = c(0.75, 0.82),
+        legend.text            = element_text(face = "italic", size = 7),
+        legend.key.size        = unit(0.35, "cm"),
+        legend.background      = element_blank())
+
+fig_psi_compare_v2
+
+
+## deacclimation rate and Psi vs chill, all species
+# str(deacc)
+
+# Slope_boxplot <- ggplot(deacc, aes(Species, Slope, fill = Species)) +
+#   geom_boxplot(outlier.shape = NA, alpha = 0.4, width = 0.6) +
+#   geom_jitter(aes(color = Species), width = 0.15, size = 0.8, alpha = 0.6) +
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey40", linewidth = 0.4) +
+#   scale_fill_manual(values = species_pal, guide = "none") +
+#   scale_color_manual(values = species_pal, guide = "none") +
+#   scale_x_discrete(labels = sp_names) +
+#   labs(x = "Species", y = expression("Deacclimation rate (" * degree * "C day"^-1 * ")")) +
+#   theme_fig +
+#   theme(axis.text.x = element_text(face = "italic"))
+# Slope_boxplot
+
+deacc_above <- deacc %>%
+  filter(End_Chill > chill_norm)          # same threshold used for Avg_above_75
+
+count(deacc_above, Species)               # should match n_above_75 for each species
+distinct(deacc, Species, n_above_75)
+
+kmax_pts <- deacc %>%
+  distinct(Species, Avg_above_75)
+
+m_slope_75 <- lm(Slope~Species, data=deacc_above)
+summary(m_slope_75)
+anova(m_slope_75)
+
+
+Slope_boxplot_75 <- ggplot(deacc_above, aes(Species, Slope, fill = Species)) +
+  geom_boxplot(outlier.shape = NA, alpha = 0.4, width = 0.6) +
+  geom_jitter(aes(color = Species), width = 0.15, size = 1, alpha = 0.7) +
+  geom_point(data = kmax_pts, aes(Species, Avg_above_75),
+             shape = 21, size = 2.5, fill = "black", color = "white", inherit.aes = FALSE) +
+  scale_fill_manual(values = species_pal, guide = "none") +
+  scale_color_manual(values = species_pal, guide = "none") +
+  
+  scale_y_continuous(breaks = seq(-1, 4, 1), guide = guide_axis(cap = "both")) +
+  scale_x_discrete(labels = sp_names, guide = guide_axis(cap = "both")) +
+  
+  labs(x = "Species",
+       y = expression("Deacclimation rate (" * degree * "C day"^-1 * ") above 75 portions")) +
+  theme_fig +
+  theme(axis.text.x = element_text(face = "italic"))+
+  coord_cartesian(ylim = c(0, 4))
+
+  Slope_boxplot_75
+
+
+Figure_5 <- (fig_log2 | Slope_boxplot_75 | fig_psi_compare_v2) +
+  plot_layout(widths = c(1, 1, 1)) 
+Figure_5
+
+# ggsave("Figure_5_v9.pdf", plot = Figure_5, width = 6, height = 3.0, units = "in", bg = "transparent", dpi = 300, path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
+#### Figure 6 ####
+
+fig_tbb_comb_psi_2 <- ggplot(subset(tbb_comb, in_range), aes(obs_days, TBB_pred)) +
+  # geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey40", linewidth = 0.4) +
+  
+  annotate("segment", x = 0, y = 0, xend = 90, yend = 90,
+           linetype = "dashed", color = "grey40", linewidth = 0.7) +
+  
+  
+  geom_point(aes(fill = Species), shape = 21, size = 2, color = "gray10", stroke = 0.3) +
+  # annotate("text", x = 0, y = obs_cap, label = lab_comb_psi,
+  #          parse = TRUE, hjust = 0, vjust = 0, size = 3) +
+  scale_fill_manual(values = species_pal, labels = species_names, name = NULL) +
+  scale_color_manual(values = species_pal, guide = "none") +
+  scale_x_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  coord_equal(xlim = c(0, 90), ylim = c(0, 90)) +
+  labs(x = "Observed days to budbreak", y = "Predicted days to budbreak") +
+  theme_fig +
+  theme(legend.position = "none")
+
+fig_tbb_comb_psi_2
+
+# ggsave("Figure_4_101226_v3.pdf", plot = fig_tbb_comb_psi_2, width = 3.0, height = 3.0, units = "in", bg = "transparent", dpi = 300, path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+# 
+
+
+```
+
+```{r Supplementary figures}
+
+#### Figure S1 ####
+  # Boxplot of days to budbreak by collection 
+  
+  
+month_x_labels <- c(
+  "AA"="Sep","AB"="Oct","AC"="Nov","AD"="Dec","AE"="Jan","AF"="Feb",
+  "AG"="Mar","AH"="Apr","AI"="May","BA"="Aug","BB"="Sep","BC"="Oct",
+  "BD"="Nov","BE"="Dec","BF"="Jan","BG"="Feb","BH"="Mar","BI"="Apr",
+  "BJ"="Apr","BK"="May","CB"="Sep","CD"="Oct","CF"="Nov","CG"="Dec",
+  "CI"="Jan","CK"="Feb","CM"="Mar","CO"="Apr","DC"="Sep","DF"="Nov",
+  "DH"="Dec","DJ"="Jan","DM"="Feb","DO"="Mar","DQ"="Apr"
+)
+
+
+bb_ALL <- ggplot(budbreak5) +
+  geom_boxplot(aes(x = Collection, y = days_to_bb, fill = Treatment),
+               outlier.shape = NA, color = "black", size = 0.3) +
+  scale_fill_manual(values = c("#333366","#009999","#99CC33","#FFCC00","#CC3366","#990000")) +
+  
+  facet_grid(Species ~ Season_label, scales="free_x", 
+             axes = "all", axis.labels = "margins", 
+             labeller = labeller(Species = sp_names))+
+  
+  scale_x_discrete(labels = month_x_labels, guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  
+  labs(x = "Month", y = "Days to Bud Break") +
+  coord_cartesian(ylim = c(0, 90))+
+  theme_bw(base_size = 8) +
+  theme(
+    legend.position  = "none",
+    panel.grid       = element_blank(),
+    panel.border     = element_blank(),
+    panel.background = element_rect(fill = "transparent"),
+    plot.background  = element_rect(fill = "transparent", color = NA),
+    strip.text.y.right = element_text(face = "italic"),
+    axis.line.x      = element_line(size = 0.25, color = "black"),
+    axis.line.y      = element_line(size = 0.25, color = "black"),
+    axis.text        = element_text(size = 8, color = "black"),
+    axis.title       = element_text(color = "black"),
+    axis.ticks       = element_line(size = 0.25, color = "black"),
+    axis.ticks.length = unit(0.3, "lines"),
+    axis.text.x      = element_text(color = "black", angle = 45,
+                                    vjust = 0.5, hjust = 0.5)
+  )
+
+bb_ALL
+
+
+
+#### Figure S2 ####
+
+
+bb_two_extremes_all <- ggplot(subset(budbreak5, Treatment %in% c("0", "9")),
+                          aes(Day_of_season, days_to_bb, group = Treatment)) +
+  geom_point(aes(fill = Treatment), shape = 21, size = 0.9, alpha = 0.4) +
+  stat_summary(fun.min = function(x) quantile(x, 0.25), fun.max = function(x) quantile(x, 0.75),
+               geom = "ribbon", aes(fill = Treatment), alpha = 0.15, color = NA) +
+  stat_summary(fun = mean, geom = "line", aes(color = Treatment), linewidth = 1.2) +
+  stat_summary(fun = mean, geom = "point", aes(fill = Treatment), shape = 21, size = 2.0, color = "white") +
+  scale_color_manual(values = treatment_colors) +
+  scale_fill_manual(values = treatment_colors) +
+  
+    facet_grid(Species ~ Season_label, scales="free_x", 
+             axes = "all", axis.labels = "margins", 
+             labeller = labeller(Species = sp_names))+
+  
+  scale_x_continuous(breaks = season_breaks, labels = season_labels, guide = guide_axis(cap = "both")) +
+  scale_y_continuous(limits = c(0, 90), breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  # facet_grid(~Collection)+
+  labs(x = "Season", y = "Time to budbreak (days)") +
+  coord_cartesian(ylim = c(0, 90), xlim = c(40, 270))+
+  theme_bw(base_size = 8) +
+  theme(
+    legend.position  = "none",
+    panel.grid       = element_blank(),
+    panel.border     = element_blank(),
+    panel.background = element_rect(fill = "transparent"),
+    plot.background  = element_rect(fill = "transparent", color = NA),
+    strip.text.y.right = element_text(face = "italic"),
+    axis.line.x      = element_line(size = 0.25, color = "black"),
+    axis.line.y      = element_line(size = 0.25, color = "black"),
+    axis.text        = element_text(size = 8, color = "black"),
+    axis.title       = element_text(color = "black"),
+    axis.ticks       = element_line(size = 0.25, color = "black"),
+    axis.ticks.length = unit(0.3, "lines"),
+    axis.text.x      = element_text(color = "black", angle = 45,
+                                    vjust = 0.5, hjust = 0.5)
+  )
+
+
+
+bb_two_extremes_all
+
+
+#### Figure S3 ####
+
+bb_base_theme <-   theme_bw(base_size = 7) +
+  theme(
+    legend.position  = "none",
+    panel.grid       = element_blank(),
+    panel.border     = element_blank(),
+    # panel.background = element_rect(fill = "transparent"),
+    # plot.background  = element_rect(fill = "transparent", color = NA),
+    axis.line.x      = element_line(size = 0.25, color = "black"),
+    axis.line.y      = element_line(size = 0.25, color = "black"),
+    axis.text        = element_text(size = 7, color = "black"),
+    axis.title       = element_text(color = "black"),
+    axis.ticks       = element_line(size = 0.25, color = "black"),
+    axis.ticks.length = unit(0.3, "lines"),
+    axis.text.x      = element_text(color = "black", angle = 45,
+                                    vjust = 0.5, hjust = 0.5)
+  )
+
+
+fig_all_slopes_bb_LALA <- ggplot(data = subset(bb_all_years_corr2, Species == "LALA"),
+                                 aes(x = as.numeric(Corrected_T), y = GDD_req)) +
+  geom_beeswarm(data = subset(budbreak_corr3, Species == "LALA"),
+                aes(x = as.numeric(Corrected_T), y = GDD_req, color=Treatment, shape=CO2), 
+                size = 0.8, alpha = 0.4) +
+  geom_point(data = subset(budbreak_corr3, Species == "LALA"),
+             aes(x = as.numeric(Corrected_T), y = GDD_req, shape = CO2),
+             size = 2, color = "white", alpha = 0.95, stat = "summary") +
+  
+  geom_point(data = subset(budbreak_corr3, Species == "LALA"),
+             aes(x = as.numeric(Corrected_T), y = GDD_req, color=Treatment, shape = CO2),
+             size = 2, alpha = 0.95, stat = "summary") +
+  
+  geom_smooth(data = subset(bb_all_years_corr2, Species == "LALA"),
+              aes(x = as.numeric(Corrected_T), y = GDD_req),
+              method    = "lm", se = TRUE, color = "grey20",
+              fill      = "grey70", linewidth = 0.7, alpha = 0.15) +
+  stat_poly_eq(aes(x = Corrected_T, y = GDD_req,
+                   label = ..eq.label..),
+               group   = 1,
+               formula = y ~ x,
+               label.x = 0.05,
+               label.y = 0.97,
+               size    = 1.6,
+               parse   = TRUE) +
+  stat_poly_eq(aes(x = Corrected_T, y = GDD_req,
+                   label = ..p.value.label..),
+               group   = 1,
+               formula = y ~ x,
+               label.x = 0.05,
+               label.y = 0.89,
+               size    = 1.6,
+               parse   = TRUE)+
+  scale_x_continuous(limits=c(-2,11.5), breaks = c(-1.8, 0, 2.25, 4.5, 6.75, 9, 11.25),
+                     labels = c("Amb", "+0°C", "+2.25°C", "+4.5°C", "+6.75°C", "+9°C", "+11.25°C"),
+                     guide = guide_axis(cap = "both"))+
+  scale_y_continuous(limits=c(0,2300), breaks=seq(0,2000, 400),guide = guide_axis(cap = "both")) +
+  labs(x = expression(paste("Plot temperature (", Delta, italic("T"), ", °C)")), 
+       y = "GDD required to budbreak (Tbase 0°C)") +
+  scale_color_manual(values = c("#333366","#009999","#99CC33",
+                               "#FFCC00","#CC3366","#990000")) +
+  scale_fill_manual(values = c("#333366","#009999","#99CC33",
+                                "#FFCC00","#CC3366","#990000")) +
+  facet_wrap(~ Collection_Date, axis.labels = "margins", axes = "all_y") +
+  bb_base_theme
+
+fig_all_slopes_bb_LALA
+
+
+#### Figure S4 ####
+
+fig_all_slopes_bb_PIMA <- ggplot(data = subset(bb_all_years_corr2, Species == "PIMA"),
+                                 aes(x = as.numeric(Corrected_T), y = GDD_req)) +
+  geom_beeswarm(data = subset(budbreak_corr3, Species == "PIMA"),
+                aes(x = as.numeric(Corrected_T), y = GDD_req, color=Treatment, shape=CO2), 
+                size = 0.8, alpha = 0.4) +
+  geom_point(data = subset(budbreak_corr3, Species == "PIMA"),
+             aes(x = as.numeric(Corrected_T), y = GDD_req, shape = CO2),
+             size = 2, color = "white", alpha = 0.95, stat = "summary") +
+  
+  geom_point(data = subset(budbreak_corr3, Species == "PIMA"),
+             aes(x = as.numeric(Corrected_T), y = GDD_req, color=Treatment, shape = CO2),
+             size = 2, alpha = 0.95, stat = "summary") +
+  
+  geom_smooth(data = subset(bb_all_years_corr2, Species == "PIMA"),
+              aes(x = as.numeric(Corrected_T), y = GDD_req),
+              method    = "lm", se = TRUE, color = "grey20",
+              fill      = "grey70", linewidth = 0.7, alpha = 0.15) +
+  stat_poly_eq(aes(x = Corrected_T, y = GDD_req,
+                   label = ..eq.label..),
+               group   = 1,
+               formula = y ~ x,
+               label.x = 0.05,
+               label.y = 0.97,
+               size    = 1.6,
+               parse   = TRUE) +
+  stat_poly_eq(aes(x = Corrected_T, y = GDD_req,
+                   label = ..p.value.label..),
+               group   = 1,
+               formula = y ~ x,
+               label.x = 0.05,
+               label.y = 0.89,
+               size    = 1.6,
+               parse   = TRUE)+
+  scale_x_continuous(limits=c(-2,11.5), breaks = c(-1.8, 0, 2.25, 4.5, 6.75, 9, 11.25),
+                     labels = c("Amb", "+0°C", "+2.25°C", "+4.5°C", "+6.75°C", "+9°C", "+11.25°C"),
+                     guide = guide_axis(cap = "both"))+
+  scale_y_continuous(limits=c(0,1900), breaks=seq(0,2000, 400),guide = guide_axis(cap = "both")) +
+  labs(x = expression(paste("Plot temperature (", Delta, italic("T"), ", °C)")), 
+       y = "GDD required to budbreak (Tbase 0°C)") +
+  scale_color_manual(values = c("#333366","#009999","#99CC33",
+                               "#FFCC00","#CC3366","#990000")) +
+  scale_fill_manual(values = c("#333366","#009999","#99CC33",
+                                "#FFCC00","#CC3366","#990000")) +
+  facet_wrap(~ Collection_Date, axis.labels = "margins", axes = "all_y") +
+  bb_base_theme
+
+fig_all_slopes_bb_PIMA
+
+
+#### Figure S5 ####
+
+fig_all_slopes_bb_CHCA <- ggplot(data = subset(bb_all_years_corr2, Species == "CHCA"),
+                                 aes(x = as.numeric(Corrected_T), y = GDD_req)) +
+  geom_beeswarm(data = subset(budbreak_corr3, Species == "CHCA"),
+                aes(x = as.numeric(Corrected_T), y = GDD_req, color=Treatment, shape=CO2), 
+                size = 0.8, alpha = 0.4) +
+  geom_point(data = subset(budbreak_corr3, Species == "CHCA"),
+             aes(x = as.numeric(Corrected_T), y = GDD_req, shape = CO2),
+             size = 2, color = "white", alpha = 0.95, stat = "summary") +
+  
+  geom_point(data = subset(budbreak_corr3, Species == "CHCA"),
+             aes(x = as.numeric(Corrected_T), y = GDD_req, color=Treatment, shape = CO2),
+             size = 2, alpha = 0.95, stat = "summary") +
+  
+  geom_smooth(data = subset(bb_all_years_corr2, Species == "CHCA"),
+              aes(x = as.numeric(Corrected_T), y = GDD_req),
+              method    = "lm", se = TRUE, color = "grey20",
+              fill      = "grey70", linewidth = 0.7, alpha = 0.15) +
+  stat_poly_eq(aes(x = Corrected_T, y = GDD_req,
+                   label = ..eq.label..),
+               group   = 1,
+               formula = y ~ x,
+               label.x = 0.05,
+               label.y = 0.97,
+               size    = 1.6,
+               parse   = TRUE) +
+  stat_poly_eq(aes(x = Corrected_T, y = GDD_req,
+                   label = ..p.value.label..),
+               group   = 1,
+               formula = y ~ x,
+               label.x = 0.05,
+               label.y = 0.89,
+               size    = 1.6,
+               parse   = TRUE)+
+  scale_x_continuous(limits=c(-2,11.5), breaks = c(-1.8, 0, 2.25, 4.5, 6.75, 9, 11.25),
+                     labels = c("Amb", "+0°C", "+2.25°C", "+4.5°C", "+6.75°C", "+9°C", "+11.25°C"),
+                     guide = guide_axis(cap = "both"))+
+  scale_y_continuous(limits=c(0,1900), breaks=seq(0,2000, 400),guide = guide_axis(cap = "both")) +
+  labs(x = expression(paste("Plot temperature (", Delta, italic("T"), ", °C)")), 
+       y = "GDD required to budbreak (Tbase 0°C)") +
+  scale_color_manual(values = c("#333366","#009999","#99CC33",
+                               "#FFCC00","#CC3366","#990000")) +
+  scale_fill_manual(values = c("#333366","#009999","#99CC33",
+                                "#FFCC00","#CC3366","#990000")) +
+  facet_wrap(~ Collection_Date, axis.labels = "margins", axes = "all_y") +
+  bb_base_theme
+
+fig_all_slopes_bb_CHCA
+
+
+#### Figure S6 ####
+
+fig_all_slopes_bb_RHGR <- ggplot(data = subset(bb_all_years_corr2, Species == "RHGR"),
+                                 aes(x = as.numeric(Corrected_T), y = GDD_req)) +
+  geom_beeswarm(data = subset(budbreak_corr3, Species == "RHGR"),
+                aes(x = as.numeric(Corrected_T), y = GDD_req, color=Treatment, shape=CO2), 
+                size = 0.8, alpha = 0.4) +
+  geom_point(data = subset(budbreak_corr3, Species == "RHGR"),
+             aes(x = as.numeric(Corrected_T), y = GDD_req, shape = CO2),
+             size = 2, color = "white", alpha = 0.95, stat = "summary") +
+  
+  geom_point(data = subset(budbreak_corr3, Species == "RHGR"),
+             aes(x = as.numeric(Corrected_T), y = GDD_req, color=Treatment, shape = CO2),
+             size = 2, alpha = 0.95, stat = "summary") +
+  
+  geom_smooth(data = subset(bb_all_years_corr2, Species == "RHGR"),
+              aes(x = as.numeric(Corrected_T), y = GDD_req),
+              method    = "lm", se = TRUE, color = "grey20",
+              fill      = "grey70", linewidth = 0.7, alpha = 0.15) +
+  stat_poly_eq(aes(x = Corrected_T, y = GDD_req,
+                   label = ..eq.label..),
+               group   = 1,
+               formula = y ~ x,
+               label.x = 0.05,
+               label.y = 0.97,
+               size    = 1.6,
+               parse   = TRUE) +
+  stat_poly_eq(aes(x = Corrected_T, y = GDD_req,
+                   label = ..p.value.label..),
+               group   = 1,
+               formula = y ~ x,
+               label.x = 0.05,
+               label.y = 0.89,
+               size    = 1.6,
+               parse   = TRUE)+
+  scale_x_continuous(limits=c(-2,11.5), breaks = c(-1.8, 0, 2.25, 4.5, 6.75, 9, 11.25),
+                     labels = c("Amb", "+0°C", "+2.25°C", "+4.5°C", "+6.75°C", "+9°C", "+11.25°C"),
+                     guide = guide_axis(cap = "both"))+
+  scale_y_continuous(limits=c(0,2300), breaks=seq(0,2000, 400),guide = guide_axis(cap = "both")) +
+  labs(x = expression(paste("Plot temperature (", Delta, italic("T"), ", °C)")), 
+       y = "GDD required to budbreak (Tbase 0°C)") +
+  scale_color_manual(values = c("#333366","#009999","#99CC33",
+                               "#FFCC00","#CC3366","#990000")) +
+  scale_fill_manual(values = c("#333366","#009999","#99CC33",
+                                "#FFCC00","#CC3366","#990000")) +
+  facet_wrap(~ Collection_Date, axis.labels = "margins", axes = "all_y") +
+  bb_base_theme
+
+fig_all_slopes_bb_RHGR
+
+
+#### Figure S7 ####
+library(wesanderson)
+
+lala <- all.peaks.reduced_NO %>% filter(Species == "LALA")
+
+zissou <- wes_palette("Zissou1", 100, type = "continuous")
+
+month_starts <- seq(as.Date("2021-09-01"), as.Date("2022-04-01"), by = "month")
+month_breaks <- as.numeric(month_starts - as.Date("2021-08-01"))   # Sep 1 = 31, Oct 1 = 61, ...
+
+
+Deacc_treat_SeasonAll_LALA <- ggplot(subset(all.peaks.reduced_NO, Species == "LALA"),
+  aes(x = deacc.days, y = LTE, group = Collection, color = Day_of_season)) +
+  geom_smooth(method = "lm", se = FALSE, linewidth = 0.6) +
+  geom_point(aes(fill = Day_of_season), shape=21, color="white", stat="summary")+
+  # scale_color_gradientn(
+  #   colours = zissou,
+  #   name    = "Collection date",
+  #   labels  = function(x) format(as.Date("2021-08-01") + x, "%b %d")  # days since Aug 1 -> date
+  # ) +
+  
+  scale_color_gradientn(colours = zissou, name    = "Collection date",
+  limits  = c(31, 272),                      # Sep 1 to Apr 30
+  breaks  = month_breaks,
+  labels  = format(month_starts, "%b"),      # Sep, Oct, ..
+  oob     = scales::squish                   # anything outside Sep–Apr gets the end colour instead of grey
+) +
+  scale_fill_gradientn(colours = zissou, name    = "Collection date",
+  limits  = c(31, 272),                      # Sep 1 to Apr 30
+  breaks  = month_breaks,
+  labels  = format(month_starts, "%b"),      # Sep, Oct, ...
+  oob     = scales::squish                   # anything outside Sep–May gets the end colour instead of grey
+) +
+guides(color = guide_colourbar(barheight = unit(6, "cm"), barwidth = unit(0.3, "cm")))+
+
+  scale_x_continuous(limits = c(0, 40), breaks = seq(0, 50, 10), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(-35, 0, 5), guide = guide_axis(cap = "both")) +
+  labs(x = "Forcing Time", y = "Cold hardiness (°C)") +
+  # facet_wrap(~ Season_label + Treatment, nrow = 4) +
+  
+  # facet_grid(Season_label ~ Treatment) +
+  facet_grid(Treatment ~ Season_label, labeller = labeller(Treatment = treatment_labels)) +
+
+  theme_bw(base_size = 7) +
+  theme(
+    legend.position   = "right",
+    panel.grid        = element_blank(),
+    panel.border      = element_blank(),
+    strip.background  = element_rect(color = "#CCCCCC"),
+    axis.line         = element_line(linewidth = 0.25, color = "black"),
+    axis.ticks        = element_line(linewidth = 0.25, color = "black"),
+    axis.ticks.length = unit(0.3, "lines"),
+    axis.text         = element_text(size = 7),
+    axis.text.x       = element_text(angle = 45, hjust = 1),
+    panel.spacing     = unit(1.5, "lines")
+  )
+
+Deacc_treat_SeasonAll_LALA
+
+#### Figure S8 ####
+
+Deacc_treat_SeasonAll_PIMA <- ggplot(subset(all.peaks.reduced_NO, Species == "PIMA"),
+  aes(x = deacc.days, y = LTE, group = Collection, color = Day_of_season)) +
+  geom_smooth(method = "lm", se = FALSE, linewidth = 0.6) +
+  geom_point(aes(fill = Day_of_season), shape=21, color="white", stat="summary")+
+  # scale_color_gradientn(
+  #   colours = zissou,
+  #   name    = "Collection date",
+  #   labels  = function(x) format(as.Date("2021-08-01") + x, "%b %d")  # days since Aug 1 -> date
+  # ) +
+  
+  scale_color_gradientn(colours = zissou, name    = "Collection date",
+  limits  = c(31, 272),                      # Sep 1 to Apr 30
+  breaks  = month_breaks,
+  labels  = format(month_starts, "%b"),      # Sep, Oct, ..
+  oob     = scales::squish                   # anything outside Sep–Apr gets the end colour instead of grey
+) +
+  scale_fill_gradientn(colours = zissou, name    = "Collection date",
+  limits  = c(31, 272),                      # Sep 1 to Apr 30
+  breaks  = month_breaks,
+  labels  = format(month_starts, "%b"),      # Sep, Oct, ...
+  oob     = scales::squish                   # anything outside Sep–May gets the end colour instead of grey
+) +
+guides(color = guide_colourbar(barheight = unit(6, "cm"), barwidth = unit(0.3, "cm")))+
+
+  scale_x_continuous(limits = c(0, 40), breaks = seq(0, 50, 10), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(-35, 0, 5), guide = guide_axis(cap = "both")) +
+  labs(x = "Forcing Time", y = "Cold hardiness (°C)") +
+  # facet_wrap(~ Season_label + Treatment, nrow = 4) +
+  
+  # facet_grid(Season_label ~ Treatment) +
+  facet_grid(Treatment ~ Season_label, labeller = labeller(Treatment = treatment_labels)) +
+
+  theme_bw(base_size = 7) +
+  theme(
+    legend.position   = "right",
+    panel.grid        = element_blank(),
+    panel.border      = element_blank(),
+    strip.background  = element_rect(color = "#CCCCCC"),
+    axis.line         = element_line(linewidth = 0.25, color = "black"),
+    axis.ticks        = element_line(linewidth = 0.25, color = "black"),
+    axis.ticks.length = unit(0.3, "lines"),
+    axis.text         = element_text(size = 7),
+    axis.text.x       = element_text(angle = 45, hjust = 1),
+    panel.spacing     = unit(1.5, "lines")
+  )
+
+Deacc_treat_SeasonAll_PIMA
+
+#### Figure S9 ####
+
+Deacc_treat_SeasonAll_CHCA <- ggplot(subset(all.peaks.reduced_NO, Species == "CHCA"),
+  aes(x = deacc.days, y = LTE, group = Collection, color = Day_of_season)) +
+  geom_smooth(method = "lm", se = FALSE, linewidth = 0.6) +
+  geom_point(aes(fill = Day_of_season), shape=21, color="white", stat="summary")+
+  # scale_color_gradientn(
+  #   colours = zissou,
+  #   name    = "Collection date",
+  #   labels  = function(x) format(as.Date("2021-08-01") + x, "%b %d")  # days since Aug 1 -> date
+  # ) +
+  
+  scale_color_gradientn(colours = zissou, name    = "Collection date",
+  limits  = c(31, 272),                      # Sep 1 to Apr 30
+  breaks  = month_breaks,
+  labels  = format(month_starts, "%b"),      # Sep, Oct, ..
+  oob     = scales::squish                   # anything outside Sep–Apr gets the end colour instead of grey
+) +
+  scale_fill_gradientn(colours = zissou, name    = "Collection date",
+  limits  = c(31, 272),                      # Sep 1 to Apr 30
+  breaks  = month_breaks,
+  labels  = format(month_starts, "%b"),      # Sep, Oct, ...
+  oob     = scales::squish                   # anything outside Sep–May gets the end colour instead of grey
+) +
+guides(color = guide_colourbar(barheight = unit(6, "cm"), barwidth = unit(0.3, "cm")))+
+
+  scale_x_continuous(limits = c(0, 40), breaks = seq(0, 50, 10), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(-35, 0, 5), guide = guide_axis(cap = "both")) +
+  labs(x = "Forcing Time", y = "Cold hardiness (°C)") +
+  # facet_wrap(~ Season_label + Treatment, nrow = 4) +
+  
+  # facet_grid(Season_label ~ Treatment) +
+  facet_grid(Treatment ~ Season_label, labeller = labeller(Treatment = treatment_labels)) +
+
+  theme_bw(base_size = 7) +
+  theme(
+    legend.position   = "right",
+    panel.grid        = element_blank(),
+    panel.border      = element_blank(),
+    strip.background  = element_rect(color = "#CCCCCC"),
+    axis.line         = element_line(linewidth = 0.25, color = "black"),
+    axis.ticks        = element_line(linewidth = 0.25, color = "black"),
+    axis.ticks.length = unit(0.3, "lines"),
+    axis.text         = element_text(size = 7),
+    axis.text.x       = element_text(angle = 45, hjust = 1),
+    panel.spacing     = unit(1.5, "lines")
+  )
+
+Deacc_treat_SeasonAll_CHCA
+
+#### Figure S10 ####
+
+Deacc_treat_SeasonAll_RHGR <- ggplot(subset(all.peaks.reduced_NO, Species == "RHGR"),
+  aes(x = deacc.days, y = LTE, group = Collection, color = Day_of_season)) +
+  geom_smooth(method = "lm", se = FALSE, linewidth = 0.6) +
+  geom_point(aes(fill = Day_of_season), shape=21, color="white", stat="summary")+
+  # scale_color_gradientn(
+  #   colours = zissou,
+  #   name    = "Collection date",
+  #   labels  = function(x) format(as.Date("2021-08-01") + x, "%b %d")  # days since Aug 1 -> date
+  # ) +
+  
+  scale_color_gradientn(colours = zissou, name    = "Collection date",
+  limits  = c(31, 272),                      # Sep 1 to Apr 30
+  breaks  = month_breaks,
+  labels  = format(month_starts, "%b"),      # Sep, Oct, ..
+  oob     = scales::squish                   # anything outside Sep–Apr gets the end colour instead of grey
+) +
+  scale_fill_gradientn(colours = zissou, name    = "Collection date",
+  limits  = c(31, 272),                      # Sep 1 to Apr 30
+  breaks  = month_breaks,
+  labels  = format(month_starts, "%b"),      # Sep, Oct, ...
+  oob     = scales::squish                   # anything outside Sep–May gets the end colour instead of grey
+) +
+guides(color = guide_colourbar(barheight = unit(6, "cm"), barwidth = unit(0.3, "cm")))+
+
+  scale_x_continuous(limits = c(0, 40), breaks = seq(0, 50, 10), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(-35, 0, 5), guide = guide_axis(cap = "both")) +
+  labs(x = "Forcing Time", y = "Cold hardiness (°C)") +
+  # facet_wrap(~ Season_label + Treatment, nrow = 4) +
+  
+  # facet_grid(Season_label ~ Treatment) +
+  facet_grid(Treatment ~ Season_label, labeller = labeller(Treatment = treatment_labels)) +
+
+  theme_bw(base_size = 7) +
+  theme(
+    legend.position   = "right",
+    panel.grid        = element_blank(),
+    panel.border      = element_blank(),
+    strip.background  = element_rect(color = "#CCCCCC"),
+    axis.line         = element_line(linewidth = 0.25, color = "black"),
+    axis.ticks        = element_line(linewidth = 0.25, color = "black"),
+    axis.ticks.length = unit(0.3, "lines"),
+    axis.text         = element_text(size = 7),
+    axis.text.x       = element_text(angle = 45, hjust = 1),
+    panel.spacing     = unit(1.5, "lines")
+  )
+
+Deacc_treat_SeasonAll_RHGR
+
+#### Figure S11 ####
+
+Slope_Dyn <- ggplot(deacc, aes(End_Chill, Slope)) +
+  geom_smooth(method = "loess", se = FALSE, span = 1, color = "black", formula = my.formula) +
+  # geom_point(aes(fill = Species), shape = 21, size = 1.2, stroke = 0.1, alpha = 0.8, color = "gray10") +
+  
+  geom_point(aes(), size = 1.2, stroke = 0.1, alpha = 0.8, color="gray10") +
+  geom_point(aes(color = Species), size = 1.0, stroke = 0.1, alpha = 0.8) +
+  
+  
+  facet_wrap(~ Species, nrow = 1, labeller = as_labeller(species_names), 
+             axes = "all_y", axis.labels = "margins") +
+  scale_color_manual(values = species_pal) +
+  scale_x_continuous(breaks = seq(0, 100, 20), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 4, 1), guide = guide_axis(cap = "both")) +
+  coord_cartesian(xlim = c(0, 110), ylim = c(0, 4)) +
+  labs(x = "Accumulated Chill (Dynamic Model)", y = "Deacclimation Rate (\u00b0C/day)") +
+  theme_fig
+
+Slope_Dyn
+
+#### Figure S12 ####
+
+fig_log <- ggplot() +
+  geom_line(data = pred, aes(End_Chill, GDD_req), color = "gray20", linewidth = 0.8) +
+
+  geom_point(data = dat_summary, aes(End_Chill, GDD_req, fill = Treatment),
+             shape = 21, size = 1.5, color = "white") +
+  facet_wrap(~ Species, nrow = 1, labeller = labeller(Species = sp_names), 
+             axes = "all_y", axis.labels = "margins") +
+  
+  scale_fill_manual(values = treatment_colors, name = "Treatment (\u00b0C)") +
+
+  x_scale_chill + y_scale_gdd +
+  labs(x = "Accumulated Chill (Dynamic Model)",
+       y = y_lab_gdd) +
+  theme_fig + 
+  theme(strip.text = element_text(face = "italic", size = 7))
+
+fig_log
+
+# ggsave("figure7_GDD_log_v1.pdf", plot = fig_log, width = 7.1, height = 2.6, units = "in", bg = "transparent", dpi = 300, path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
+lab_df                                                  # check the equations
+
+
+
+#### Figure S13 ####
+
+# chill and mean days to budbreak 
+
+fig_TBB_vs_Chill <- ggplot() +
+  geom_smooth(data = dat_summary, aes(x = End_Chill, y = mean_days), 
+            color = "gray20", linewidth = 0.8, se=F, method="loess", span=1) +
+
+  geom_point(data = dat_summary, aes(x = End_Chill, y = mean_days, fill = Treatment),
+             shape = 21, size = 1.5, color = "white") +
+  facet_wrap(~ Species, nrow = 1, labeller = labeller(Species = sp_names), 
+             axes = "all_y", axis.labels = "margins") +
+  
+  scale_fill_manual(values = treatment_colors, name = "Treatment (\u00b0C)") +
+
+  # x_scale_chill + y_scale_gdd +
+  labs(x = "Accumulated Chill (Dynamic Model)",
+       y = "Mean days to budbreak") +
+  theme_fig + 
+  theme(strip.text = element_text(face = "italic", size = 7))
+
+fig_TBB_vs_Chill
+
+
+
+#### Figure S14 ####
+
+# species-specific relationships and a general model with all species combined is shown 
+
+#### Supplementary: one general model across all species
+
+m_all <- lm(logGDD ~ End_Chill, data = dat_fit)
+summary(m_all)
+
+# does a single curve lose much vs. species-specific curves?
+anova(m_all, lm(logGDD ~ End_Chill * Species, data = dat_fit))
+
+# prediction + 95% CI, back-transformed
+pred_all <- data.frame(End_Chill = seq(min(dat_fit$End_Chill), max(dat_fit$End_Chill), by = 0.5))
+p_all    <- predict(m_all, newdata = pred_all, se.fit = TRUE)
+pred_all$GDD_req <- exp(p_all$fit)
+pred_all$lwr     <- exp(p_all$fit - 1.96 * p_all$se.fit)
+pred_all$upr     <- exp(p_all$fit + 1.96 * p_all$se.fit)
+
+cf_all  <- coef(m_all)
+lab_all <- c(sprintf("GDD == %.0f * e^{%.4f * Chill}", exp(cf_all[1]), cf_all[2]),
+             sprintf("R^2 == %.2f", summary(m_all)$r.squared))
+
+fig_general <- ggplot() +
+  geom_ribbon(data = pred_all, aes(End_Chill, ymin = lwr, ymax = upr),
+              fill = "gray60", alpha = 0.25) +
+  geom_point(data = dat_summary, aes(End_Chill, GDD_req, fill = Species),
+             shape = 21, size = 1.5, color = "white", stroke = 0.3) +
+  geom_line(data = pred_all, aes(End_Chill, GDD_req), linewidth = 0.9, color = "gray10") +
+  # annotate("text", x = Inf, y = Inf, label = lab_all, parse = TRUE,
+  #          hjust = 1.05, vjust = c(1.5, 3.3), size = 1.8) +
+  scale_fill_manual(values = species_pal, labels = sp_names, name = NULL) +
+  x_scale_chill + y_scale_gdd +
+  labs(x = "Accumulated Chill (Dynamic Model)", y = y_lab_gdd) +
+  theme_fig +
+  theme(legend.text = element_text(face = "italic", size = 7))
+
+fig_general
+
+# ggsave("figS_GDD_general.pdf", plot = fig_general, width = 3.5, height = 2.8, units = "in", bg = "transparent", dpi = 300, path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
+#### Supplementary: general model, excluding PIMA
+
+fit_noPIMA <- dat_fit     %>% filter(Species != "PIMA") %>% mutate(Species = droplevels(Species))
+sum_noPIMA <- dat_summary %>% filter(Species != "PIMA") %>% mutate(Species = droplevels(Species))
+
+m_all <- lm(logGDD ~ End_Chill, data = fit_noPIMA)
+summary(m_all)
+
+anova(m_all, lm(logGDD ~ End_Chill * Species, data = fit_noPIMA))
+
+pred_all <- data.frame(End_Chill = seq(min(fit_noPIMA$End_Chill), max(fit_noPIMA$End_Chill), by = 0.5))
+p_all    <- predict(m_all, newdata = pred_all, se.fit = TRUE)
+pred_all$GDD_req <- exp(p_all$fit)
+pred_all$lwr     <- exp(p_all$fit - 1.96 * p_all$se.fit)
+pred_all$upr     <- exp(p_all$fit + 1.96 * p_all$se.fit)
+
+cf_all  <- coef(m_all)
+lab_all <- c(sprintf("GDD == %.0f * e^{%.4f * Chill}", exp(cf_all[1]), cf_all[2]),
+             sprintf("R^2 == %.2f", summary(m_all)$r.squared))
+
+fig_general_noPIMA <- ggplot() +
+  geom_ribbon(data = pred_all, aes(End_Chill, ymin = lwr, ymax = upr),
+              fill = "gray60", alpha = 0.25) +
+  geom_point(data = sum_noPIMA, aes(End_Chill, GDD_req, fill = Species),
+             shape = 21, size = 1.5, color = "white", stroke = 0.3) +
+  geom_line(data = pred_all, aes(End_Chill, GDD_req), linewidth = 0.9, color = "gray10") +
+  # annotate("text", x = Inf, y = Inf, label = lab_all, parse = TRUE,
+  #          hjust = 1.05, vjust = c(1.5, 3.3), size = 1.8) +
+  scale_fill_manual(values = species_pal, labels = sp_names, name = NULL) +
+  x_scale_chill + y_scale_gdd +
+  labs(x = "Accumulated Chill (Dynamic Model)", y = y_lab_gdd) +
+  theme_fig +
+  theme(legend.text = element_text(face = "italic", size = 7))
+
+fig_general_noPIMA
+
+
+fig_general | fig_general_noPIMA
+
+
+#### Figure S15 ####
+
+#### General model, not species-specific
+m_psi_gl <- glm(Psi2 ~ End_Chill, family = binomial, data = psi_fit)  # one curve
+summary(m_psi_gl)
+
+best_psi <- m_psi_gl
+
+summary(best_psi)
+
+#### 4. Equation, chill at Psi = 0.5, and R2 per species 
+
+cf <- coef(best_psi)
+
+int_all <- cf[["(Intercept)"]]
+
+slp_all <- cf[["End_Chill"]]
+
+eq_tbl <- data.frame(intercept = c(int_all),
+                     slope     = c(slp_all))
+
+# chill at which Psi = 0.5:  ln(chill + 1) = -intercept / slope
+eq_tbl$C50 <- exp(-eq_tbl$intercept / eq_tbl$slope) - 1
+
+# R2 per species: fitted vs observed Psi (bounded values)
+psi_fit$fit <- fitted(best_psi)
+r2_tbl <- psi_fit %>%
+  # group_by(Species) %>%
+  summarise(n  = n(),
+            R2 = 1 - sum((Psi2 - fit)^2) / sum((Psi2 - mean(Psi2))^2),
+            .groups = "drop") 
+
+
+
+#### 5. Predicted curves
+pred_all <- data.frame(End_Chill = seq(min(psi_fit$End_Chill),
+                                        max(psi_fit$End_Chill),
+                                        length.out = 200))
+
+pred_psi <- rbind(pred_all)
+pred_psi$logChill   <- log(pred_psi$End_Chill + 1)
+# pred_psi$Treatment2 <- 0                 # only used if the final model includes treatment
+
+# predict on the logit scale
+p_g <- predict(best_psi, newdata = pred_psi, type = "link", se.fit = TRUE)
+pred_psi$Psi <- plogis(p_g$fit)
+pred_psi$lwr <- plogis(p_g$fit - 1.96 * p_g$se.fit)
+pred_psi$upr <- plogis(p_g$fit + 1.96 * p_g$se.fit)
+
+
+#### Figure 
+
+x_psi     <- scale_x_continuous(breaks = c(0, 30, 60, 90, 120), guide = guide_axis(cap = "both"))
+y_psi     <- scale_y_continuous(breaks = seq(0, 1.5, 0.25), guide = guide_axis(cap = "both"))
+y_lab_psi <- expression("Deacclimation potential (" * Psi[deacc] * ")")
+x_lab_psi <- "Accumulated chill (Dynamic model, chill portions)"
+
+# plot per species
+
+psi_dat$Psi3 <- pmax(psi_dat$Psi, 0) #capping it at 0 for the figures, but we can use Psi on the y to change this. Doing this change will require to check that the coord_cartesian is accurate.. 
+
+
+fig_psi_panels <- ggplot() +
+  geom_hline(yintercept = 0.88, color = "gray60", linetype = "dotted", linewidth = 0.3) +
+  # geom_ribbon(data = pred_psi, aes(End_Chill, ymin = lwr, ymax = upr),
+  #             fill = "gray60", alpha = 0.25) +
+  
+  # geom_point(data = psi_dat, aes(End_Chill, Psi, fill = Treatment),
+  #            shape = 21, size = 1.4, color = "white", stroke = 0.3) +
+  
+  geom_point(data = psi_dat, aes(x=End_Chill, y=Psi3, fill = Treatment),
+             shape = 21, size = 1.4, color = "white", stroke = 0.3) +
+  
+  geom_line(data = pred_psi, aes(x=End_Chill, y=Psi), linewidth = 0.9, color="gray10") +
+  # facet_wrap(~ Species, nrow = 1, labeller = as_labeller(species_names)) +
+  scale_fill_manual(values = treatment_colors, labels = treatment_labels, name = "Warming") +
+  scale_color_manual(values = species_pal, guide = "none") +
+  x_psi + y_psi +
+  # coord_cartesian(xlim = c(0, 125), ylim = c(-0.2, 1.6)) +
+  coord_cartesian(xlim = c(0, 125), ylim = c(0, 1.6)) +
+
+    labs(x = x_lab_psi, y = y_lab_psi) +
+  guides(fill = guide_legend(nrow = 1, override.aes = list(size = 2.5))) +
+  theme_fig +
+  theme(strip.text       = element_blank(),
+        strip.background = element_blank(),
+        legend.position  = "none",
+        legend.title     = element_text(size = 7),
+        legend.text      = element_text(size = 7))
+fig_psi_panels
+
+
+# ggsave("Figure_psi_final.pdf", plot = Figure_psi_final, width = 7.1, height = 3.2,
+#        units = "in", bg = "transparent", dpi = 300)
+
+
+cf <- coef(best_psi)                     
+
+# intercept per species: LALA's intercept + each species' shift
+int_s <- c(cf[["(Intercept)"]])
+
+# shared slope: the same value for every species
+slp_s <- rep(cf[["End_Chill"]])
+
+names(int_s) <- names(slp_s)
+
+# chill at which Psi = 0.5 (logit = 0):  intercept + slope * C = 0
+C50_s <- -int_s / slp_s
+
+# R2 per species: fitted vs observed Psi
+psi_fit$fit <- fitted(best_psi)           # response scale (0-1)
+r2_tbl <- psi_fit %>%
+  summarise(n  = n(),
+            R2 = 1 - sum((Psi2 - fit)^2) / sum((Psi2 - mean(Psi2))^2),
+            .groups = "drop")
+
+eq_tbl <- data.frame(intercept = int_s,
+                     slope     = slp_s,
+                     C50       = C50_s) 
+
+eq_tbl %>% mutate(across(where(is.numeric), ~ round(.x, 3)))
+
+
+cf <- coef(m_psi_gl)
+L  <- qlogis(0.88)     # logit(0.88) = 1.992
+
+chill_88_all <- c(
+  ALL = (L - cf["(Intercept)"])/ cf["End_Chill"])
+round(chill_88_all, 1)
+
+#### Figure S16 ####
+
+fig_tbb_comb_all <- ggplot(tbb_comb, aes(x=obs_days, y=TBB_pred)) +
+  # geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey40", linewidth = 0.4) +
+  
+  annotate("segment", x = 0, y = 0, xend = 90, yend = 90,
+           linetype = "dashed", color = "grey40", linewidth = 0.7) +
+  
+  
+  geom_point(aes(fill = Species), shape = 21, size = 2, color = "gray10", stroke = 0.3) +
+  # annotate("text", x = 0, y = obs_cap, label = lab_comb_psi,
+  #          parse = TRUE, hjust = 0, vjust = 0, size = 3) +
+  scale_fill_manual(values = species_pal, labels = species_names, name = NULL) +
+  scale_color_manual(values = species_pal, guide = "none") +
+  scale_x_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
+  coord_equal(xlim = c(0, 90), ylim = c(0, 90)) +
+  labs(x = "Observed days to budbreak", y = "Predicted days to budbreak") +
+  theme_fig +
+  theme(legend.position = "none")
+
+fig_tbb_comb_all
+
+
+
+```
+
+```{r Supplementary Tables}
+
+
+#### Table S1 ####
+
+m_SP_2 <- lm(slope_gdd ~ poly(log_day, 2, raw=T) , data = sens_model)
+summary(m_SP_2)
+
+library(dplyr)
+
+m_full   <- lm(slope_gdd ~ Species * (log_day + I(log_day^2)), data = sens_model)   # species-specific curves
+m_add    <- lm(slope_gdd ~ Species + log_day + I(log_day^2),   data = sens_model)   # same shape, shifted per species
+m_pooled <- lm(slope_gdd ~ log_day + I(log_day^2),             data = sens_model)   # one shared curve
+
+## Table S: Type II ANOVA of the full model
+table_S1 <- broom::tidy(car::Anova(m_full, type = 2)) %>%
+  mutate(term = dplyr::recode(term,
+                       "log_day"              = "Collection timing (log day)",
+                       "I(log_day^2)"         = "Collection timing\u00b2",
+                       "Species:log_day"      = "Species \u00d7 timing",
+                       "Species:I(log_day^2)" = "Species \u00d7 timing\u00b2"),
+         sumsq     = round(sumsq, 1),
+         statistic = round(statistic, 2),
+         p.value   = case_when(p.value < 0.001 ~ "<0.001",
+                               TRUE            ~ as.character(round(p.value, 3)))) %>%
+  rename(Term = term, SS = sumsq, df = df, F = statistic, p = p.value)
+
+table_S1
+
+## Supporting comparison: does any species term improve the fit?
+anova(m_pooled, m_add, m_full)
+AIC(m_pooled, m_add, m_full)
+
+#### Table S2 ####
+
+best_lala <- m_lala_gl
+best_pima <- m_pima_gl
+best_chca <- m_chca_gl
+best_rhgr <- m_rhgr_gl
+
+summary(best_lala); summary(best_pima); summary(best_chca); summary(best_rhgr)
+
+# Linear models: a = exp(intercept), % change per chill unit = 100 * (exp(b) - 1)
+exp(coef(best_lala)); exp(coef(best_pima)); exp(coef(best_chca)); exp(coef(best_rhgr))
+exp(confint(best_lala)); exp(confint(best_pima)); exp(confint(best_chca)); exp(confint(best_rhgr))
+
+
+
+mods <- list(LALA = list(gl = m_lala_gl, tr = m_lala_tr),
+             PIMA = list(gl = m_pima_gl, tr = m_pima_tr),
+             CHCA = list(gl = m_chca_gl, tr = m_chca_tr),
+             RHGR = list(gl = m_rhgr_gl, tr = m_rhgr_tr))
+
+table_S2 <- tibble()
+
+for (sp in names(mods)) {
+  gl  <- mods[[sp]]$gl
+  tr  <- mods[[sp]]$tr
+  ci  <- exp(confint(gl))
+  a2  <- car::Anova(tr, type = 2)
+  cmp <- anova(gl, tr)
+
+  table_S2 <- bind_rows(table_S2, tibble(
+    Species        = sp,
+    n              = nobs(gl),
+    a_GDD          = round(exp(coef(gl)[1])),                       # GDD at zero chill
+    a_CI           = paste0(round(ci[1, 1]), "–", round(ci[1, 2])),
+    pct_per_chill  = round(100 * (exp(coef(gl)[2]) - 1), 2),        # % change in GDD per chill unit
+    pct_CI         = paste0(round(100 * (ci[2, 1] - 1), 2), " to ", round(100 * (ci[2, 2] - 1), 2)),
+    R2             = round(summary(gl)$r.squared, 2),
+    p_chill        = summary(gl)$coefficients[2, 4],
+    p_warming      = a2["Treatment2", "Pr(>F)"],                    # does warming shift the level?
+    p_chill_x_warm = a2["End_Chill:Treatment2", "Pr(>F)"],          # does warming change the RATE?
+    p_gl_vs_tr     = cmp$`Pr(>F)`[2],                               # global vs treatment model
+    dAIC_tr        = round(AIC(tr) - AIC(gl), 2)                    # + = global model preferred
+  ))
+}
+
+table_S2 <- table_S2 %>%
+  mutate(across(c(p_chill, p_warming, p_chill_x_warm, p_gl_vs_tr), ~ signif(.x, 2)))
+
+print(table_S2)
+
+
+#### Table S3 (REVISIT!) ####
+### Revisit this table as the AIC can change some of the results, not dramatically but there can be something that needs to be updated.
+
+table_S3 <- data.frame(
+  Model    = c("Global", "Species (intercepts)", "Species (intercepts + slopes)",
+               "Warming", "Species × Warming"),
+  Terms    = c("Chill", "Chill + Species", "Chill × Species",
+               "Chill × Warming", "Chill × Species × Warming"),
+  k        = AIC(m_psi_gl, m_psi_sp2, m_psi_sp, m_psi_tr, m_psi_full)$df,
+  Deviance = round(c(deviance(m_psi_gl), deviance(m_psi_sp2), deviance(m_psi_sp),
+                     deviance(m_psi_tr), deviance(m_psi_full)), 2),
+  AIC      = round(AIC(m_psi_gl, m_psi_sp2, m_psi_sp, m_psi_tr, m_psi_full)$AIC, 2)
+)
+table_S3$dAIC <- table_S3$AIC - min(table_S3$AIC)
+table_S3
+
+
+
+#### Table S4 ####
+
+kmax_tbl
+
+# ch_bb <- c(LALA = -15,
+#            PIMA = -12,
+#            CHCA = -15,
+#            RHGR = -7)
+
+
+
+
+```
+
+
+```{r Supplementary Notes}
+
+
+#### Note S1 ####
+
+str(budbreak_final)
+
+
+## Collection dates -> season + day of season (Jul 1 = 1)
+collection_dates <- tibble(Collection = names(date_mapping),
+                           Coll_date  = as.Date(unlist(date_mapping))) %>%
+  mutate(season_start = as.Date(paste0(if_else(month(Coll_date) >= 7,
+                                               year(Coll_date),
+                                               year(Coll_date) - 1L), "-07-01")),
+         Season = paste0(year(season_start), "-", year(season_start) + 1),
+         Jday2  = as.integer(Coll_date - season_start) + 1L)
+
+## % budbreak per Species x Collection x Treatment
+mag_all <- budbreak_final %>%
+  mutate(Treatment = as.character(Treatment)) %>%
+  group_by(Species, Collection, Treatment) %>%
+  summarise(viable_total   = sum(Analysis %in% c(1, 0, -1), na.rm = TRUE),
+            no_break_total = sum(Analysis %in% c(0, -1),    na.rm = TRUE),
+            .groups = "drop") %>%
+  mutate(pct_bb_total = 100 * (viable_total - no_break_total) / viable_total) %>%
+  inner_join(collection_dates, by = "Collection") %>%                 # drops collections with no date
+  filter(!(Species == "RHGR" & Collection == "CO" & Treatment == "-2.25")) %>%
+  mutate(Species   = factor(Species,   levels = c("LALA", "PIMA", "CHCA", "RHGR")),
+         Treatment = factor(Treatment, levels = names(treatment_colors)))
+
+
+mag_all_2 <- mag_all %>%
+  mutate(Season2 = case_when(
+           startsWith(as.character(Collection), "B") ~ "2023",
+           startsWith(as.character(Collection), "C") ~ "2024",
+           startsWith(as.character(Collection), "D") ~ "2025"),
+         Season2 = factor(Season2, levels = c("2023", "2024", "2025")))
+
+
+levels(as.factor(mag_all_2$Season2))
+
+## Month ticks at the 1st of each month (Sep–May), on the Jul 1 = 1 scale
+month_starts <- seq(as.Date("2021-09-01"), as.Date("2022-05-01"), by = "month")
+month_breaks <- as.integer(month_starts - as.Date("2021-07-01")) + 1L
+
+## Plot
+fig_bb_line_Jday <- ggplot(mag_all_2,
+                           aes(x = Jday2, y = pct_bb_total,
+                               color = Treatment, fill = Treatment, group = Treatment)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2, shape = 21, color = "white") +
+  
+  facet_grid(Species ~ Season, scales="free_x", 
+             axes = "all", axis.labels = "margins", 
+             labeller = labeller(Species = sp_names))+
+  
+  
+  scale_x_continuous(limits = c(min(month_breaks), 335),            # Sep 1 to May 31
+                     breaks = month_breaks,
+                     labels = format(month_starts, "%b"),
+                     guide  = guide_axis(cap = "both")) +
+  scale_y_continuous(limits = c(0, 100), breaks = seq(0, 100, 25),
+                     guide  = guide_axis(cap = "both")) +
+  scale_color_manual(values = treatment_colors, name = "Treatment (°C)") +
+  scale_fill_manual(values  = treatment_colors, name = "Treatment (°C)") +
+  labs(x = "Month", y = "Budbreak (%)") +
+  theme_bw(base_size = 8) +
+  theme(
+    legend.position  = "none",
+    panel.grid       = element_blank(),
+    panel.border     = element_blank(),
+    panel.background = element_rect(fill = "transparent"),
+    plot.background  = element_rect(fill = "transparent", color = NA),
+    strip.text.y.right = element_text(face = "italic"),
+    axis.line.x      = element_line(size = 0.25, color = "black"),
+    axis.line.y      = element_line(size = 0.25, color = "black"),
+    axis.text        = element_text(size = 8, color = "black"),
+    axis.title       = element_text(color = "black"),
+    axis.ticks       = element_line(size = 0.25, color = "black"),
+    axis.ticks.length = unit(0.3, "lines"),
+    axis.text.x      = element_text(color = "black", angle = 45,
+                                    vjust = 0.5, hjust = 0.5)
+  )
+
+fig_bb_line_Jday
+
+
+#### Note S2 ####
+
+## 1. Keep Species x Collection x Treatment cells where BOTH CO2 levels have > 5 broken buds
+budbreak5_paired_ready <- budbreak5 %>%
+  filter(!is.na(days_to_bb), Treatment != "-2.25") %>%     # see note 3 about zeros
+  group_by(Species, Collection, Treatment, CO2) %>%
+  filter(n() > 5) %>%
+  group_by(Species, Collection, Treatment) %>%
+  filter(n_distinct(CO2) == 2) %>%
+  ungroup()
+
+table(budbreak5_paired_ready$Species)
+
+## 2. Mean days-to-budbreak per Plot
+BBmean <- budbreak5_paired_ready %>%
+  filter(!is.na(Plot)) %>%
+  group_by(Species, Collection, Treatment, CO2, Plot) %>%
+  summarise(N = n(), BB = mean(days_to_bb), sd_BB = sd(days_to_bb),
+            se_BB = sd_BB / sqrt(N), .groups = "drop") %>%
+  mutate(Collection = factor(Collection), Plot = factor(Plot), CO2 = factor(CO2),
+         T_Treat = as.numeric(as.character(Treatment)))
+
+## 3. Paired E - A difference
+paired_df_BB <- BBmean %>%
+  group_by(Species, Collection, Treatment, CO2) %>%
+  summarise(BB = mean(BB), .groups = "drop") %>%
+  pivot_wider(names_from = CO2, values_from = BB) %>%
+  filter(!is.na(A), !is.na(E)) %>%
+  mutate(Diff = E - A)
+
+## 4. Keep collections with >= 3 temperature levels in BOTH CO2 levels
+BBmean_anova_ready <- BBmean %>%
+  group_by(Species, Collection, CO2) %>%
+  mutate(n_T = n_distinct(T_Treat)) %>%
+  group_by(Species, Collection) %>%
+  filter(min(n_T) >= 3) %>%
+  ungroup() %>%
+  select(-n_T)
+
+## 5. Fit the 4 models per species, collect every Type II p-value in one long table
+anova_long <- tibble()
+
+for (sp in unique(BBmean_anova_ready$Species)) {
+  df_sp <- BBmean_anova_ready %>%
+    filter(Species == sp) %>%
+    mutate(T_c = T_Treat - mean(T_Treat))                 # centred temperature
+
+  if (n_distinct(df_sp$Collection) < 2) next
+
+  models <- list(
+    m_lm1 = lm(BB ~ T_c * CO2 * Collection,      data = df_sp),
+    m_lm2 = lm(BB ~ T_c * Collection + CO2,      data = df_sp),
+    m_lm3 = lm(BB ~ T_c * Collection,            data = df_sp),
+    m_lm4 = lm(BB ~ T_c * CO2,                   data = df_sp)
+  )
+
+  for (mn in names(models)) {
+    anova_long <- bind_rows(anova_long,
+      broom::tidy(car::Anova(models[[mn]], type = "II")) %>%
+        filter(term != "Residuals") %>%
+        transmute(Species = sp, Model = mn, term, p.value,
+                  Adj_R2 = round(summary(models[[mn]])$adj.r.squared, 2),
+                  AIC    = round(AIC(models[[mn]]), 2)))
+  }
+}
+
+## 6. Wide, formatted table (one row per Species x Model)
+table_BB <- anova_long %>%
+  mutate(p = case_when(p.value < 0.001 ~ "<0.001",
+                       p.value < 0.01  ~ "<0.01",
+                       TRUE            ~ as.character(round(p.value, 2)))) %>%
+  select(-p.value) %>%
+  pivot_wider(names_from = term, values_from = p) %>%
+  relocate(Adj_R2, AIC, .after = last_col())
+
+print(table_BB)
+
+
+#### Note S3 ####
+
+
+## 1. One deacclimation slope per Species x Collection x Treatment x Plot, with CO2 from the plot
+slope_plot <- all.peaks.reduced_NO %>%
+  mutate(CO2 = case_when(Plot %in% c("21","7","6","20","13","8","17") ~ "A",
+                         Plot %in% c("19","11","4","16","10")          ~ "E")) %>%
+  filter(!is.na(CO2), Treatment != "-2.25") %>%                     # drop ambient
+  group_by(Species, Coll_code, Treatment, Plot, CO2) %>%
+  filter(n_distinct(deacc.days) >= 2) %>%
+  summarise(Slope = coef(lm(LTE ~ deacc.days))[2], .groups = "drop") %>%
+  mutate(Collection = factor(Coll_code),
+         CO2        = factor(CO2),
+         T_Treat    = as.numeric(Treatment))
+
+## 2. Keep a Species x Collection only if BOTH CO2 groups have >= 5 temperature levels
+slope_base_filtered <- slope_plot %>%
+  group_by(Species, Collection, CO2) %>%
+  mutate(n_T = n_distinct(T_Treat)) %>%
+  group_by(Species, Collection) %>%
+  filter(n_distinct(CO2) == 2, min(n_T) >= 5) %>%
+  ungroup()
+
+## 3. Fit the 3 models per species, collect Type II p-values
+anova_long <- tibble()
+
+for (sp in unique(slope_base_filtered$Species)) {
+  df_sp <- slope_base_filtered %>%
+    filter(Species == sp) %>%
+    mutate(T_c = T_Treat - mean(T_Treat), Collection = droplevels(Collection))
+
+  models <- list(
+    m_lm1 = lm(Slope ~ T_c * CO2 * Collection, data = df_sp),
+    m_lm2 = lm(Slope ~ T_c * Collection + CO2, data = df_sp),
+    m_lm3 = lm(Slope ~ T_c * Collection,       data = df_sp)
+  )
+
+  for (mn in names(models)) {
+    anova_long <- bind_rows(anova_long,
+      broom::tidy(car::Anova(models[[mn]], type = "II")) %>%
+        filter(term != "Residuals") %>%
+        transmute(Species = sp, Model = mn, term, p.value,
+                  Adj_R2 = round(summary(models[[mn]])$adj.r.squared, 2),
+                  AIC    = round(AIC(models[[mn]]), 2)))
+  }
+}
+
+## 4. Formatted table
+model_table_deacc <- anova_long %>%
+  mutate(p = case_when(p.value < 0.001 ~ "<0.001",
+                       p.value < 0.01  ~ "<0.01",
+                       TRUE            ~ as.character(round(p.value, 2)))) %>%
+  select(-p.value) %>%
+  pivot_wider(names_from = term, values_from = p) %>%
+  relocate(Adj_R2, AIC, .after = last_col()) %>%
+  arrange(Species, Model)
+
+print(model_table_deacc)
+
+
+#### Note S4 ####
+
+
+Chill_All_Seasons <- ggplot(subset(wchill_trt, Season_label %in% model_seasons),
+                            aes(Date, End_Chill, color = Treatment, group = Treatment)) +
+  geom_line(linewidth = 1.5, color = "black") +
+  geom_line(linewidth = 1.2) +
+  
+  facet_grid(Height ~ Season_label, scales="free_x", 
+             axes = "all", axis.labels = "margins") +
+  
+  scale_color_manual(values = treatment_colors) +
+  scale_x_date(date_breaks = "2 month", date_labels = "%b", guide = guide_axis(cap = "both")) +
+  scale_y_continuous(breaks = seq(0, 140, 20), guide = guide_axis(cap = "both")) +
+  coord_cartesian(ylim = c(0, 145)) +
+  labs(x = "Month", y = "Accumulated chill (portions)") +
+  theme_bw(base_size = 8) +
+  theme(
+    legend.position  = "none",
+    panel.grid       = element_blank(),
+    panel.border     = element_blank(),
+    panel.background = element_rect(fill = "transparent"),
+    plot.background  = element_rect(fill = "transparent", color = NA),
+    axis.line.x      = element_line(size = 0.25, color = "black"),
+    axis.line.y      = element_line(size = 0.25, color = "black"),
+    axis.text        = element_text(size = 8, color = "black"),
+    axis.title       = element_text(color = "black"),
+    axis.ticks       = element_line(size = 0.25, color = "black"),
+    axis.ticks.length = unit(0.3, "lines"),
+    axis.text.x      = element_text(color = "black", angle = 45,
+                                    vjust = 0.5, hjust = 0.5)
+  )
+
+Chill_All_Seasons
+
+# ggsave("Chill_All_Seasons_v2.pdf", plot = Chill_All_Seasons, width = 6, height = 4.5, units = "in", bg = "transparent", dpi = 300)
+
+
+
+```
+
+
+
+
+```{r Conceptual figure}
+
+library(ggplot2)
+library(patchwork)
+
+# ---------------------------------------------------------------
+# Panel A: hardiness loss over time at two deacclimation rates
+# ---------------------------------------------------------------
+days <- c(0.25, 3, 6, 9, 12)
+
+panelA_df <- rbind(
+  data.frame(time = days,
+             hardiness = c(-20, -16, -12, -8, -4),
+             k = "k2")
+)
+
+pA <- ggplot(panelA_df, aes(time, hardiness, group = k)) +
+  geom_line(linewidth = 0.4, color="gray10", linetype = "dotted") +
+  geom_point(aes(fill = k), size = 0.8, color="gray10", shape=21, stroke=0.5) +
+  scale_fill_manual(values = c(k2 = "#3A9A96")) +
+  # annotate("text", x = 4.9, y = 2.2, colour = "#3A9A96", size = 4.5,
+  #          label = "k[deacc]*' = 1 °C/day'", parse = TRUE) +
+  # annotate("text", x = 9, y = -9, colour = "grey55", size = 4.5,
+  #          label = "k[deacc]*' = 2 °C/day'", parse = TRUE) +
+  scale_x_continuous(limits = c(0, 15), breaks = seq(0, 15, 5),
+                     guide = guide_axis(cap = "both")) +
+  scale_y_continuous(limits = c(-30, 0), breaks = seq(-30, 0, 10),
+                     guide = guide_axis(cap = "both")) +
+  coord_cartesian(clip = "off") +
+  labs(x = "Time (d)", y = "Cold hardiness °C") +
+  theme_fig2 +
+  theme(legend.position = "none")
+
+pA
+
+# ---------------------------------------------------------------
+# Panel B: deacclimation rate as a function of chill accumulation
+# ---------------------------------------------------------------
+chill_pts <- data.frame(
+  chill  = c(0, 30, 60, 80, 90, 100, 120),
+  kdeacc = c(0, 0.5, 1.0, 1.35, 1.46, 1.52, 1.54)
+)
+chill_curve <- as.data.frame(spline(chill_pts$chill, chill_pts$kdeacc,
+                                    n = 200, method = "natural"))
+
+pB <- ggplot(chill_curve, aes(x, y)) +
+  geom_line(colour = "grey10", linewidth = 0.4) +
+  scale_x_continuous(limits = c(0, 120), breaks = seq(0, 120, 30),
+                    guide = guide_axis(cap = "both")) +
+  scale_y_continuous(limits = c(0, 1.6), breaks = seq(0, 1.6, 0.4),
+                     guide = guide_axis(cap = "both")) +
+  coord_cartesian(clip = "off") +
+  labs(x = "Chill", y = "kdeacc") +
+  theme_fig2
+
+pB
+
+# ---------------------------------------------------------------
+# Panel C: seasonal hardiness with deacclimation potential arrows
+# ---------------------------------------------------------------
+season <- data.frame(
+  month     = c(0, 2, 4, 6, 8),           # Aug, Oct, Dec, Feb, Apr
+  hardiness = c(-10, -28, -35, -26, -15)
+)
+season_curve <- as.data.frame(spline(season$month, season$hardiness,
+                                     n = 200, method = "natural"))
+
+arrows_df <- data.frame(
+  x    = season$month,
+  y    = season$hardiness,
+  xend = c(0.83, 3.0, 5.1, 7.05, 9.1),
+  yend = c(-9.7, -26.3, -23.2, -9.0, 0),
+  col  = c("#1F4E79", "#4DB6A0", "#2E7D1E", "#F28C28", "#B22222")
+)
+# short solid tail at the tip so the arrowhead isn't drawn dotted
+arrows_df$xtip <- arrows_df$x + 0.9 * (arrows_df$xend - arrows_df$x)
+arrows_df$ytip <- arrows_df$y + 0.9 * (arrows_df$yend - arrows_df$y)
+
+pC <- ggplot() +
+  geom_line(data = season_curve, aes(x, y),
+            colour = "grey35", linewidth = 0.4) +
+  # geom_segment(data = arrows_df,
+  #              aes(x = x, y = y, xend = xtip, yend = ytip, colour = col),
+  #              linetype = "dotted", linewidth = 0.4) +
+  # geom_segment(data = arrows_df,
+  #              aes(x = xtip, y = ytip, xend = xend, yend = yend, colour = col),
+  #              linewidth = 0.4,
+  #              arrow = arrow(type = "closed", length = unit(0.03, "in"))) +
+  geom_point(data = season, aes(month, hardiness),
+             shape = 21, fill = "white", colour = "grey35",
+             size = 0.8, stroke = 0.5) +
+  scale_colour_identity() +
+  scale_x_continuous(limits = c(0, 9.2), breaks = seq(0, 8, 2),
+                     labels = c("Aug", "Oct", "Dec", "Feb", "Apr"), 
+                     guide = guide_axis(cap = "both")) +
+  scale_y_continuous(limits = c(-40, 8), breaks = seq(-40, 0, 10), 
+                     guide = guide_axis(cap = "both")) +
+  coord_cartesian(ylim = c(-40, 0), clip = "off") +
+  labs(x = "Month", y = "Cold hardiness °C") +
+  theme_fig2
+
+
+
+pC
+
+# ---------------------------------------------------------------
+# Combine
+# ---------------------------------------------------------------
+fig <- pA + pC + pB +
+  plot_layout(widths = c(1, 1, 1))
+
+fig
+
+# ggsave("deacclimation_rate.png", fig, width = 14, height = 8, dpi = 300)
+
+# ggsave("Conceptual_fig_v6.pdf", plot = fig, width = 3, height = 1.5, units = "in", bg = "transparent", dpi = 300, path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+# 
+
 
 ```
 
