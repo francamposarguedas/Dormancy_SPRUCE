@@ -1411,6 +1411,7 @@ fig_model_pooled
 cf <- coef(m_SP_2)
 
 
+
 ```
 
 
@@ -2054,7 +2055,7 @@ exp(vertex_log)                                      # days at the minimum
 cf[1] + cf[2] * vertex_log + cf[3] * vertex_log^2   # slope at the minimum
 
 eq_D <- sprintf("y == %.3f %+.3f * x %+.4f * x^2", cf[1], cf[2], cf[3])
-eq_D     # "y == 0.877 -0.394 * x +0.0432 * x^2"
+eq_D     # "y == 0.848 -0.377 * x +0.0412 * x^2"
 
 #figure: one pooled curve, points colored by species 
 fig_model_pooled_deacc <- ggplot(deacc_force_outliers, aes(x = day_of_season, y = slope_deacc)) +
@@ -2095,569 +2096,765 @@ fig_model_pooled_deacc
 
 
 ```
+
+```{r test normalization of GDD -  Oct 27}
+
+# Left here for now, but not used
+# 
+# bb_test <- bb %>%
+#   group_by(Species, Collection) %>%
+#   filter(any(Treatment == "0")) %>%
+#   mutate(Ref_slope = days_to_bb[Treatment == "0"][1],
+#          Repeated_slope = days_to_bb,
+#          Division  = Repeated_slope / Ref_slope) %>%
+#   ungroup()
+# 
+# 
+# slopes_lala <- ggplot(subset(bb_test, Species == "LALA"),
+#          aes(x = as.numeric(Corrected_T), y=Division)) +
+# 
+#   geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+#   geom_point(data = subset(bb_test, Species == "LALA"),
+#              aes(fill = Treatment), stat = "summary",
+#              shape = 21, size = 2, color = "white", alpha = 0.95)+
+#   stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+#   facet_wrap(~Collection)+
+#   scale_fill_manual(values = treatment_colors) +
+#   theme_bw()
+# 
+# slopes_lala
+# 
+# 
+# slopes_pima <- ggplot(subset(bb_test, Species == "PIMA"),
+#          aes(x = as.numeric(Corrected_T), y=Division)) +
+# 
+#   geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+#   geom_point(data = subset(bb_test, Species == "PIMA"),
+#              aes(fill = Treatment), stat = "summary",
+#              shape = 21, size = 2, color = "white", alpha = 0.95)+
+#   stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+#   facet_wrap(~Collection)+
+#   scale_fill_manual(values = treatment_colors) +
+#   theme_bw()
+# 
+# slopes_pima
+# 
+# slopes_chca <- ggplot(subset(bb_test, Species == "CHCA"),
+#          aes(x = as.numeric(Corrected_T), y=Division)) +
+# 
+#   geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+#   geom_point(data = subset(bb_test, Species == "CHCA"),
+#              aes(fill = Treatment), stat = "summary",
+#              shape = 21, size = 2, color = "white", alpha = 0.95)+
+#   stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+#   facet_wrap(~Collection, scales="free_y")+
+#   scale_fill_manual(values = treatment_colors) +
+#   theme_bw()
+# 
+# slopes_chca
+# 
+# 
+# slopes_rhgr <- ggplot(subset(bb_test, Species == "RHGR"),
+#          aes(x = as.numeric(Corrected_T), y=Division)) +
+# 
+#   geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+#   geom_point(data = subset(bb_test, Species == "RHGR"),
+#              aes(fill = Treatment), stat = "summary",
+#              shape = 21, size = 2, color = "white", alpha = 0.95)+
+#   stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+#   facet_wrap(~Collection)+
+#   scale_fill_manual(values = treatment_colors) +
+#   theme_bw()
+# 
+# slopes_rhgr
+# 
+# str(deacc_test)
+# 
+# deacc_force_2 <- bb_test %>%
+#   filter(!is.na(Division), is.finite(Division)) %>%
+#   group_by(Species, Collection) %>%
+#   filter(n_distinct(Treatment) >= 4) %>%
+#   summarise(
+#     fit     = list(summary(lm(Division ~ Corrected_T))$coefficients),
+#     slope   = fit[[1]][2, 1],
+#     se      = fit[[1]][2, 2],
+#     p_value = fit[[1]][2, 4],
+#     .groups = "drop"
+#   ) %>%
+#   select(-fit) %>%
+#   mutate(sig         = !is.na(p_value) & p_value < 0.05,
+#          slope_deacc = slope,
+#          se_deacc    = se) %>%
+#   left_join(date_lk, by = "Collection") %>%
+#   mutate(Species = factor(Species, levels = focal_species))
+# 
+# 
+# 
+# fig_deacc_force <- ggplot(deacc_force_2, aes(x=season_order, y=slope_deacc)) +
+#   annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+#            fill = "#336666", alpha = 0.08) +
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   geom_smooth(method = "loess", se = TRUE, span = 1,
+#               color = "grey20", fill = "grey75", linewidth = 0.8, alpha = 0.3) +
+#   geom_point(aes(fill = Season_label), shape = 21, size = 1.8, color = "grey20", alpha = 0.95) +
+#   facet_wrap(~ Species, nrow = 1) +
+#   season_x +
+#   labs(x = "Collection date",
+#        y = "Slope") +
+#   theme_bw(base_size = 8) +
+#   theme(legend.position = "top", panel.grid = element_blank())
+# 
+# fig_deacc_force
+# 
+# 
+# deacc_model <- deacc_force_2 %>%
+#   mutate(day_of_season = Day_of_season + 1,
+#          log_day       = log(day_of_season))
+# 
+# 
+# # deacc_force_outliers <- deacc_model %>%
+# #   filter(!(Species == "RHGR" & Collection == "CB"))%>%
+# #   filter(!(Species == "CHCA" & Collection == "CB"))
+# 
+# 
+# fig_deacc_force_no_outliers <- ggplot(deacc_force_outliers, aes(x=season_order, y=slope_deacc)) +
+#   annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+#            fill = "#336666", alpha = 0.08) +
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   geom_smooth(method = "loess", se = TRUE, span = 1,
+#               color = "grey20", fill = "grey75", linewidth = 0.8, alpha = 0.3) +
+#   geom_point(aes(fill = Season_label), shape = 21, size = 1.8, color = "grey20", alpha = 0.95) +
+#   facet_wrap(~ Species, nrow = 1) +
+#   season_x +
+#   labs(x = "Collection date",
+#        y = "Slope") +
+#   theme_bw(base_size = 8) +
+#   theme(legend.position = "top", panel.grid = element_blank())
+# 
+# fig_deacc_force_no_outliers
+# 
+# 
+# fig_model_deacc <- ggplot(data=deacc_model, aes(x = day_of_season, y = slope_deacc)) +
+#   
+#   annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+#            fill = "#336666", alpha = 0.1) +
+#   
+#   geom_segment(data = season_lines, inherit.aes = FALSE,
+#                aes(x = x, xend = x, y = -Inf, yend = 0),
+#                linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   
+#   geom_smooth(data=deacc_model, aes(x = day_of_season, y = slope_deacc), method="loess", se=T,
+#               span=1, color="black")+
+# 
+#     geom_point(size = 1.5, color = "gray10") +
+#   geom_point(aes(color = Species), size = 1.2) +
+# 
+#   scale_x_continuous(breaks = day_breaks, labels = day_labels,
+#                      guide = guide_axis(cap = "both")) +
+#   scale_y_continuous(breaks = seq(-2,2, 0.1),
+#                      guide = guide_axis(cap = "both")) +
+#   
+#   # coord_cartesian(ylim = c(-0.21, 0.1)) +
+#   scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+#   labs(x = "Collection date", y = "Slopes") +
+#   theme_small +
+#   theme(legend.position = "none", 
+#         legend.text = element_text(face = "italic"))
+# 
+# fig_model_deacc
+# 
+# fig_model_deacc_log <- ggplot(data=deacc_model, aes(x = log_day, y = slope_deacc)) +
+#   
+#   annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+#            fill = "#336666", alpha = 0.1) +
+#   
+#   # geom_segment(data = season_lines, inherit.aes = FALSE,
+#   #              aes(x = x, xend = x, y = -Inf, yend = 0),
+#   #              linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   # 
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   
+#   geom_smooth(data=deacc_model, aes(x = log_day, y = slope_deacc), method="loess", se=T,
+#               span=1, color="black")+
+# 
+#     geom_point(size = 1.5, color = "gray10") +
+#   geom_point(aes(color = Species), size = 1.2) +
+# 
+#   # scale_x_continuous(breaks = day_breaks, labels = day_labels,
+#   #                    guide = guide_axis(cap = "both")) +
+#   # scale_y_continuous(breaks = seq(-2,2, 0.1),
+#   #                    guide = guide_axis(cap = "both")) +
+#   
+#   # coord_cartesian(ylim = c(-0.21, 0.1)) +
+#   scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+#   labs(x = "Collection date", y = "Slopes") +
+#   theme_small +
+#   theme(legend.position = "none", 
+#         legend.text = element_text(face = "italic"))
+# 
+# fig_model_deacc_log
+# 
+# 
+# 
+# 
+# fig_model_deacc_no_out <- ggplot(data=deacc_force_outliers, aes(x = day_of_season, y = slope_deacc)) +
+#   
+#   annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+#            fill = "#336666", alpha = 0.1) +
+#   
+#   geom_segment(data = season_lines, inherit.aes = FALSE,
+#                aes(x = x, xend = x, y = -Inf, yend = 0),
+#                linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   
+#   geom_smooth(data=deacc_force_outliers, aes(x = day_of_season, y = slope_deacc), method="loess", se=T,
+#               span=1, color="black")+
+# 
+#     geom_point(size = 1.5, color = "gray10") +
+#   geom_point(aes(color = Species), size = 1.2) +
+# 
+#   scale_x_continuous(breaks = day_breaks, labels = day_labels,
+#                      guide = guide_axis(cap = "both")) +
+#   scale_y_continuous(breaks = seq(-2,2, 0.1),
+#                      guide = guide_axis(cap = "both")) +
+#   
+#   # coord_cartesian(ylim = c(-0.21, 0.1)) +
+#   scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+#   labs(x = "Collection date", y = "Slopes") +
+#   theme_small +
+#   theme(legend.position = "none", 
+#         legend.text = element_text(face = "italic"))
+# 
+# fig_model_deacc_no_out
+# 
+# 
+# fig_model_deacc_log_no_out <- ggplot(data=deacc_force_outliers, aes(x = log_day, y = slope_deacc)) +
+#   
+#   annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+#            fill = "#336666", alpha = 0.1) +
+#   
+#   # geom_segment(data = season_lines, inherit.aes = FALSE,
+#   #              aes(x = x, xend = x, y = -Inf, yend = 0),
+#   #              linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   # 
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   
+#   geom_smooth(data=deacc_force_outliers, aes(x = log_day, y = slope_deacc), method="loess", se=T,
+#               span=1, color="black")+
+# 
+#     geom_point(size = 1.5, color = "gray10") +
+#   geom_point(aes(color = Species), size = 1.2) +
+# 
+#   # scale_x_continuous(breaks = day_breaks, labels = day_labels,
+#   #                    guide = guide_axis(cap = "both")) +
+#   # scale_y_continuous(breaks = seq(-2,2, 0.1),
+#   #                    guide = guide_axis(cap = "both")) +
+#   
+#   # coord_cartesian(ylim = c(-0.21, 0.1)) +
+#   scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+#   labs(x = "Collection date", y = "Slopes") +
+#   theme_small +
+#   theme(legend.position = "none", 
+#         legend.text = element_text(face = "italic"))
+# 
+# fig_model_deacc_log_no_out
+
+
+```
+
 
 ```{r slopes of slopes by make them normalized to treatment 0C}
 
+# Left here for now, but not used
 
-# Shared plot pieces
-trt_cols    <- c("#333366", "#009999", "#99CC33", "#FFCC00", "#CC3366", "#990000")
-season_cols <- c("2022-23" = "#F28E2B", "2023-24" = "#59A14F", "2024-25" = "#B07AA1")
-
-# Sep-Apr axis (figs 1-2)
-season_x <- scale_x_continuous(
-  breaks = seq(200, 900, 100),
-  labels = c("Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr"),
-  guide  = guide_axis(cap = "both"))
-
-# Aug-Jun axis (slope figures)
-month_x <- scale_x_continuous(
-  breaks = seq(100, 1100, 100),
-  labels = c("Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun"),
-  guide  = guide_axis(cap = "both"))
-
-slope_ylab <- "Bud break sensitivity to intra-seasonal\n warming (GDD per °C)"
-
-# season dividers: Dec 1 (500) and end of Feb (750)
-season_lines <- data.frame(x = c(500, 750))
-
-# shaded area below zero
-sign_rect <- annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
-                      fill = "#336666", alpha = 0.1)
-
-# dotted season dividers + dashed zero line
-slope_guides <- list(
-  geom_segment(data = season_lines, inherit.aes = FALSE,
-               aes(x = x, xend = x, y = -Inf, yend = 0),
-               linetype = "dotted", color = "grey40", linewidth = 0.3),
-  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4))
-
-sig_fill <- scale_fill_manual(values = c("FALSE" = "white", "TRUE" = "#336666"), name = NULL)
-
-# small manuscript theme used by most figures
-theme_small <- theme_bw(base_size = 7) +
-  theme(legend.position   = "none",
-        strip.background  = element_rect(color = "#CCCCCC"),
-        panel.grid        = element_blank(),
-        panel.border      = element_blank(),
-        axis.line.x       = element_line(linewidth = 0.25, color = "black"),
-        axis.line.y       = element_line(linewidth = 0.25, color = "black"),
-        axis.text         = element_text(size = 7),
-        axis.ticks        = element_line(linewidth = 0.25, color = "black"),
-        axis.text.x       = element_text(angle = 45, vjust = 0.5, hjust = 0.5),
-        axis.ticks.length = unit(0.2, "lines"),
-        panel.spacing     = unit(1, "lines"))
-
-# theme for the per-collection treatment figures
-bb_base_theme <- theme_bw(base_size = 7) +
-  theme(legend.position   = "right",
-        panel.grid        = element_blank(),
-        panel.border      = element_blank(),
-        axis.line.x       = element_line(linewidth = 0.25, color = "black"),
-        axis.line.y       = element_line(linewidth = 0.25, color = "black"),
-        axis.text         = element_text(size = 7, color = "black"),
-        axis.title        = element_text(color = "black"),
-        axis.ticks        = element_line(linewidth = 0.25, color = "black"),
-        axis.ticks.length = unit(0.3, "lines"),
-        axis.text.x       = element_text(color = "black", angle = 45,
-                                         vjust = 0.5, hjust = 0.5))
-
-
-# Prep data 
-# individual buds + measured warming (Corrected_T) of their plot
-# overstory -> 2 m air; understory -> corrected (chosen at the begining)
-
-bb_all_years_corr2
-
-ggplot(subset(deacc, Species == "LALA"),
-         aes(x = as.numeric(Corrected_T), y=Slope)) +
-
-  geom_smooth(method="lm", se=F, color="black", size=1)+
-  
-  geom_point(data = subset(deacc, Species == "LALA"),
-             aes(fill = Treatment), stat = "summary",
-             shape = 21, size = 2, color = "white", alpha = 0.95)+
-  facet_wrap(~Collection)+
-  scale_fill_manual(values = trt_cols) +
-  
-  theme_bw()
-
-
-# warmed treatments only (no ambient), well-replicated collections
-deacc_test <- deacc %>%
-  filter(Treatment != "-2.25", !is.na(Corrected_T)) %>%
-  mutate(Treatment  = factor(Treatment, levels = treatment_levels),
-         Collection = factor(Collection,
-                             levels = collection_dates %>%
-                               arrange(Collection_Date) %>%
-                               pull(Collection))) %>%
-  group_by(Species, Collection) %>%
-  filter(n_distinct(Treatment) >= 4)
-
-str(deacc_test)
-
-deacc_test <- deacc_test %>%
-  group_by(Species, Collection) %>%
-  filter(any(Treatment == "0")) %>%
-  mutate(Ref_slope = Slope[Treatment == "0"][1],
-         Repeated_slope = Slope,
-         Division  = Repeated_slope / Ref_slope) %>%
-  ungroup()
-
-levels(deacc_test$Treatment)
-
-#### HERE #### 
-# all treatments incl. ambient (plotted at -1.8)
-# deacc_test2 <- deacc %>%
-#   mutate(Corrected_T = ifelse(Treatment == "-2.25", -1.8, Corrected_T)) %>%
+# bb_all_years_corr2
+# 
+# ggplot(subset(deacc, Species == "LALA"),
+#          aes(x = as.numeric(Corrected_T), y=Slope)) +
+# 
+#   geom_smooth(method="lm", se=F, color="black", size=1)+
+#   
+#   geom_point(data = subset(deacc, Species == "LALA"),
+#              aes(fill = Treatment), stat = "summary",
+#              shape = 21, size = 2, color = "white", alpha = 0.95)+
+#   facet_wrap(~Collection)+
+#   scale_fill_manual(values = trt_cols) +
+#   
+#   theme_bw()
+# 
+# 
+# # warmed treatments only (no ambient), well-replicated collections
+# deacc_test <- deacc %>%
+#   filter(Treatment != "-2.25", !is.na(Corrected_T)) %>%
+#   mutate(Treatment  = factor(Treatment, levels = treatment_levels),
+#          Collection = factor(Collection,
+#                              levels = collection_dates %>%
+#                                arrange(Collection_Date) %>%
+#                                pull(Collection))) %>%
 #   group_by(Species, Collection) %>%
-#   filter(n_distinct(Treatment[Treatment != "-2.25"]) >= 4)
-
-
-slopes_lala <- ggplot(subset(deacc_test, Species == "LALA"),
-         aes(x = as.numeric(Corrected_T), y=Division)) +
-
-  geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
-  geom_point(data = subset(deacc_test, Species == "LALA"),
-             aes(fill = Treatment), stat = "summary",
-             shape = 21, size = 2, color = "white", alpha = 0.95)+
-  stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
-  facet_wrap(~Collection)+
-  scale_fill_manual(values = treatment_colors) +
-  theme_bw()
-
-slopes_lala
-
-
-slopes_pima <- ggplot(subset(deacc_test, Species == "PIMA"),
-         aes(x = as.numeric(Corrected_T), y=Division)) +
-
-  geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
-  geom_point(data = subset(deacc_test, Species == "PIMA"),
-             aes(fill = Treatment), stat = "summary",
-             shape = 21, size = 2, color = "white", alpha = 0.95)+
-  stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
-  facet_wrap(~Collection)+
-  scale_fill_manual(values = treatment_colors) +
-  theme_bw()
-
-slopes_pima
-
-slopes_chca <- ggplot(subset(deacc_test, Species == "CHCA"),
-         aes(x = as.numeric(Corrected_T), y=Division)) +
-
-  geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
-  geom_point(data = subset(deacc_test, Species == "CHCA"),
-             aes(fill = Treatment), stat = "summary",
-             shape = 21, size = 2, color = "white", alpha = 0.95)+
-  stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
-  facet_wrap(~Collection, scales="free_y")+
-  scale_fill_manual(values = treatment_colors) +
-  theme_bw()
-
-slopes_chca
-
-
-slopes_rhgr <- ggplot(subset(deacc_test, Species == "RHGR"),
-         aes(x = as.numeric(Corrected_T), y=Division)) +
-
-  geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
-  geom_point(data = subset(deacc_test, Species == "RHGR"),
-             aes(fill = Treatment), stat = "summary",
-             shape = 21, size = 2, color = "white", alpha = 0.95)+
-  stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
-  facet_wrap(~Collection)+
-  scale_fill_manual(values = treatment_colors) +
-  theme_bw()
-
-slopes_rhgr
-
-str(deacc_test)
-
-deacc_force_2 <- deacc_test %>%
-  filter(!is.na(Division), is.finite(Division)) %>%
-  group_by(Species, Collection) %>%
-  filter(n_distinct(Treatment) >= 4) %>%
-  summarise(
-    fit     = list(summary(lm(Division ~ Corrected_T))$coefficients),
-    slope   = fit[[1]][2, 1],
-    se      = fit[[1]][2, 2],
-    p_value = fit[[1]][2, 4],
-    .groups = "drop"
-  ) %>%
-  select(-fit) %>%
-  mutate(sig         = !is.na(p_value) & p_value < 0.05,
-         slope_deacc = slope,
-         se_deacc    = se) %>%
-  left_join(date_lk, by = "Collection") %>%
-  mutate(Species = factor(Species, levels = focal_species))
-
-
-
-fig_deacc_force <- ggplot(deacc_force_2, aes(x=season_order, y=slope_deacc)) +
-  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
-           fill = "#336666", alpha = 0.08) +
-  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
-  geom_smooth(method = "loess", se = TRUE, span = 1,
-              color = "grey20", fill = "grey75", linewidth = 0.8, alpha = 0.3) +
-  geom_point(aes(fill = Season_label), shape = 21, size = 1.8, color = "grey20", alpha = 0.95) +
-  facet_wrap(~ Species, nrow = 1) +
-  season_x +
-  labs(x = "Collection date",
-       y = "Slope") +
-  theme_bw(base_size = 8) +
-  theme(legend.position = "top", panel.grid = element_blank())
-
-fig_deacc_force
-
-
-deacc_model <- deacc_force_2 %>%
-  mutate(day_of_season = Day_of_season + 1,
-         log_day       = log(day_of_season))
-
-
-deacc_force_outliers <- deacc_model %>%
-  filter(!(Species == "RHGR" & Collection == "CB"))%>%
-  filter(!(Species == "CHCA" & Collection == "CB"))
-
-
-fig_deacc_force_no_outliers <- ggplot(deacc_force_outliers, aes(x=season_order, y=slope_deacc)) +
-  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
-           fill = "#336666", alpha = 0.08) +
-  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
-  geom_smooth(method = "loess", se = TRUE, span = 1,
-              color = "grey20", fill = "grey75", linewidth = 0.8, alpha = 0.3) +
-  geom_point(aes(fill = Season_label), shape = 21, size = 1.8, color = "grey20", alpha = 0.95) +
-  facet_wrap(~ Species, nrow = 1) +
-  season_x +
-  labs(x = "Collection date",
-       y = "Slope") +
-  theme_bw(base_size = 8) +
-  theme(legend.position = "top", panel.grid = element_blank())
-
-fig_deacc_force_no_outliers
-
-
-fig_model_deacc <- ggplot(data=deacc_model, aes(x = day_of_season, y = slope_deacc)) +
-  
-  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
-           fill = "#336666", alpha = 0.1) +
-  
-  geom_segment(data = season_lines, inherit.aes = FALSE,
-               aes(x = x, xend = x, y = -Inf, yend = 0),
-               linetype = "dashed", color = "grey50", linewidth = 0.4) +
-  
-  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
-  
-  geom_smooth(data=deacc_model, aes(x = day_of_season, y = slope_deacc), method="loess", se=T,
-              span=1, color="black")+
-
-    geom_point(size = 1.5, color = "gray10") +
-  geom_point(aes(color = Species), size = 1.2) +
-
-  scale_x_continuous(breaks = day_breaks, labels = day_labels,
-                     guide = guide_axis(cap = "both")) +
-  scale_y_continuous(breaks = seq(-2,2, 0.1),
-                     guide = guide_axis(cap = "both")) +
-  
-  # coord_cartesian(ylim = c(-0.21, 0.1)) +
-  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
-  labs(x = "Collection date", y = "Slopes") +
-  theme_small +
-  theme(legend.position = "none", 
-        legend.text = element_text(face = "italic"))
-
-fig_model_deacc
-
-
-fig_model_deacc_log <- ggplot(data=deacc_model, aes(x = log_day, y = slope_deacc)) +
-  
-  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
-           fill = "#336666", alpha = 0.1) +
-  
-  # geom_segment(data = season_lines, inherit.aes = FALSE,
-  #              aes(x = x, xend = x, y = -Inf, yend = 0),
-  #              linetype = "dashed", color = "grey50", linewidth = 0.4) +
-  # 
-  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
-  
-  geom_smooth(data=deacc_model, aes(x = log_day, y = slope_deacc), method="loess", se=T,
-              span=1, color="black")+
-
-    geom_point(size = 1.5, color = "gray10") +
-  geom_point(aes(color = Species), size = 1.2) +
-
-  # scale_x_continuous(breaks = day_breaks, labels = day_labels,
-  #                    guide = guide_axis(cap = "both")) +
-  # scale_y_continuous(breaks = seq(-2,2, 0.1),
-  #                    guide = guide_axis(cap = "both")) +
-  
-  # coord_cartesian(ylim = c(-0.21, 0.1)) +
-  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
-  labs(x = "Collection date", y = "Slopes") +
-  theme_small +
-  theme(legend.position = "none", 
-        legend.text = element_text(face = "italic"))
-
-fig_model_deacc_log
-
-
-
-
-fig_model_deacc_no_out <- ggplot(data=deacc_force_outliers, aes(x = day_of_season, y = slope_deacc)) +
-  
-  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
-           fill = "#336666", alpha = 0.1) +
-  
-  geom_segment(data = season_lines, inherit.aes = FALSE,
-               aes(x = x, xend = x, y = -Inf, yend = 0),
-               linetype = "dashed", color = "grey50", linewidth = 0.4) +
-  
-  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
-  
-  geom_smooth(data=deacc_force_outliers, aes(x = day_of_season, y = slope_deacc), method="loess", se=T,
-              span=1, color="black")+
-
-    geom_point(size = 1.5, color = "gray10") +
-  geom_point(aes(color = Species), size = 1.2) +
-
-  scale_x_continuous(breaks = day_breaks, labels = day_labels,
-                     guide = guide_axis(cap = "both")) +
-  scale_y_continuous(breaks = seq(-2,2, 0.1),
-                     guide = guide_axis(cap = "both")) +
-  
-  # coord_cartesian(ylim = c(-0.21, 0.1)) +
-  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
-  labs(x = "Collection date", y = "Slopes") +
-  theme_small +
-  theme(legend.position = "none", 
-        legend.text = element_text(face = "italic"))
-
-fig_model_deacc_no_out
-
-
-fig_model_deacc_log_no_out <- ggplot(data=deacc_force_outliers, aes(x = log_day, y = slope_deacc)) +
-  
-  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
-           fill = "#336666", alpha = 0.1) +
-  
-  # geom_segment(data = season_lines, inherit.aes = FALSE,
-  #              aes(x = x, xend = x, y = -Inf, yend = 0),
-  #              linetype = "dashed", color = "grey50", linewidth = 0.4) +
-  # 
-  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
-  
-  geom_smooth(data=deacc_force_outliers, aes(x = log_day, y = slope_deacc), method="loess", se=T,
-              span=1, color="black")+
-
-    geom_point(size = 1.5, color = "gray10") +
-  geom_point(aes(color = Species), size = 1.2) +
-
-  # scale_x_continuous(breaks = day_breaks, labels = day_labels,
-  #                    guide = guide_axis(cap = "both")) +
-  # scale_y_continuous(breaks = seq(-2,2, 0.1),
-  #                    guide = guide_axis(cap = "both")) +
-  
-  # coord_cartesian(ylim = c(-0.21, 0.1)) +
-  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
-  labs(x = "Collection date", y = "Slopes") +
-  theme_small +
-  theme(legend.position = "none", 
-        legend.text = element_text(face = "italic"))
-
-fig_model_deacc_log_no_out
-
-
-### Models of slopes of deacclimation rates
-
-
-m0 <- lm(slope_deacc ~ day_of_season * Species, data = deacc_model)
-summary(m0)
-
-m1 <- lm(slope_deacc ~ day_of_season, data = deacc_model)
-summary(m1)
-
-m2 <- lm(slope_deacc ~ poly(day_of_season, 2) + Species, data = deacc_model)
-summary(m2)
-
-anova(m0, m1, m2)
-AIC(m0, m1, m2)
-
-best_SP <- m1
-
-# m_SP_2 <- lm(slope_deacc ~ poly(log_day, 2, raw=T) , data = deacc_model)
-# summary(m_SP_2)
-
-# best_SP <- m_SP_1
-
-# pooled model (all species together, no species term)
-
-grid_SP <- tibble(day_of_season = seq(min(deacc_model$day_of_season),
-                                      max(deacc_model$day_of_season), 1))
-
-pred_SP <- bind_cols(grid_SP, as_tibble(predict(best_SP, grid_SP, interval = "confidence")))
-
-season_lines <- data.frame(x = c(123, 199))
-day_breaks <- c(1, 32, 62, 93, 123, 154, 185, 213, 244, 274, 305)
-day_labels <- c("Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun")
-
-
-#figure: one pooled curve, points colored by species 
-fig_model_deacc <- ggplot(data=deacc_model, aes(x = day_of_season, y = slope_deacc)) +
-  
-  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
-           fill = "#336666", alpha = 0.1) +
-  
-  geom_segment(data = season_lines, inherit.aes = FALSE,
-               aes(x = x, xend = x, y = -Inf, yend = 0),
-               linetype = "dashed", color = "grey50", linewidth = 0.4) +
-  
-  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
-  
-  geom_smooth(data=deacc_model, aes(x = day_of_season, y = slope_deacc), method="loess", se=T,
-              span=1, color="black")+
-
-  # geom_ribbon(data = pred_SP, inherit.aes = FALSE,
-  #             aes(x = day_of_season, ymin = lwr, ymax = upr),
-  #             fill = "grey70", alpha = 0.3) +
-  
-  # geom_line(data = pred_SP, aes(y = fit), color = "grey20", linewidth = 0.8) +
-  geom_point(size = 1.5, color = "gray10") +
-  geom_point(aes(color = Species), size = 1.2) +
-  # annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 2,
-  #          label = paste0("R\u00b2 = ", round(summary(best_SP)$r.squared, 2))) +
-  
-  scale_x_continuous(breaks = day_breaks, labels = day_labels,
-                     guide = guide_axis(cap = "both")) +
-  scale_y_continuous(breaks = seq(-2,2, 0.1),
-                     guide = guide_axis(cap = "both")) +
-  
-  coord_cartesian(ylim = c(-0.21, 0.1)) +
-  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
-  labs(x = "Collection date", y = "Slopes") +
-  theme_small +
-  theme(legend.position = "none", 
-        legend.text = element_text(face = "italic"))
-
-fig_model_deacc
-
-
-
-# ggsave("fig_model_pooled_v6.png", plot=fig_model_pooled, width=3.2, height=2.5,
-# units ="in", bg = "transparent", dpi = 500,
-# path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
-
-cf <- coef(m_SP_2)
-
-
-str(deacc_force_outliers)
-
-#Code done with AL to test species differences
-
-m_D_0 <- lm(slope_deacc ~ log_day * Species, data = deacc_force_outliers)
-summary(m_D_0)
-
-m_D_1 <- lm(slope_deacc ~ Species + log_day + I(log_day^2) +log_day:Species + I(log_day^2):Species, 
-            data = deacc_force_outliers)
-summary(m_D_1)
-
-m_D_2 <- lm(slope_deacc ~ Species * poly(log_day, 2, raw=F) , data = deacc_force_outliers)
-summary(m_D_2)
-Anova(m_D_2)
-
-m_D_3 <- lm(slope_deacc ~ Species * poly(log_day, 2, raw=T) , data = deacc_force_outliers)
-summary(m_D_3)
-
-Anova(m_D_3, type=3)
-
-m_D_4 <- lm(slope_deacc ~ Species + poly(log_day, 2, raw=T) , data = deacc_force_outliers)
-anova(m_D_4)
-summary(m_D_4)
-
-
-
-# pooled model (all species together, no species term)
-
-m_D_5 <- lm(slope_deacc ~ poly(log_day, 2, raw=T) , data = deacc_force_outliers)
-Anova(m_D_5)
-summary(m_D_5)
-
-m_D_add <- lm(slope_deacc ~ Species + poly(log_day, 2), data = deacc_force_outliers)
-Anova(m_D_add)
-summary(m_D_add)
-
-anova(m_D_5, m_D_add, m_D_2)      # no species  vs  species shift  vs  species-specific curves
-AIC(m_D_5, m_D_add, m_D_2)
-MuMIn::AICc(m_D_5, m_D_add, m_D_2)
-
-best_D <- m_D_5
-
-grid_D <- tibble(day_of_season = seq(min(deacc_force_outliers$day_of_season),
-                                      max(deacc_force_outliers$day_of_season), 1))
-grid_D$log_day <- log(grid_D$day_of_season)
-
-pred_D <- bind_cols(grid_D, as_tibble(predict(best_D, grid_D, interval = "confidence")))
-
-season_lines_D <- data.frame(x = c(123, 213))
-day_breaks_D <- c(1, 32, 62, 93, 123, 154, 185, 213, 244, 274, 305)
-day_labels_D <- c("Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun")
-
-
-slope_ylab_deacc <- "Warming effect on deacclimation rate\n (°C day per °C)"
-
-
-cf <- coef(m_D_5)
-vertex_log <- -cf[2] / (2 * cf[3])
-vertex_log                                           # log_day at the minimum
-exp(vertex_log)                                      # days at the minimum
-cf[1] + cf[2] * vertex_log + cf[3] * vertex_log^2   # slope at the minimum
-
-eq_D <- sprintf("y == %.3f %+.3f * x %+.4f * x^2", cf[1], cf[2], cf[3])
-eq_D     # "y == 0.877 -0.394 * x +0.0432 * x^2"
-
-#figure: one pooled curve, points colored by species 
-fig_model_pooled_deacc <- ggplot(deacc_force_outliers, aes(x = day_of_season, y = slope_deacc)) +
-  
-  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
-           fill = "#336666", alpha = 0.1) +
-  
-  geom_segment(data = season_lines_D, inherit.aes = FALSE,
-               aes(x = x, xend = x, y = -Inf, yend = 0),
-               linetype = "dashed", color = "grey50", linewidth = 0.4) +
-  
-  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
-  geom_ribbon(data = pred_D, inherit.aes = FALSE,
-              aes(x = day_of_season, ymin = lwr, ymax = upr),
-              fill = "grey70", alpha = 0.3) +
-  
-  geom_line(data = pred_D, aes(y = fit), color = "grey20", linewidth = 0.8) +
-  geom_point(size = 1.5, color = "gray10") +
-  geom_point(aes(color = Species), size = 1.2) +
-  annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 2,
-           label = paste0("R\u00b2 = ", round(summary(best_D)$r.squared, 2))) +
-  
-  scale_x_continuous(breaks = day_breaks_D, labels = day_labels_D,
-                     guide = guide_axis(cap = "both")) +
-  scale_y_continuous(breaks = seq(-0.2,0.2, 0.05),
-                     guide = guide_axis(cap = "both")) +
-  
-  coord_cartesian(ylim = c(-0.1, 0.1), xlim = c(40, 270)) +
-  scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
-  labs(x = "Collection date", y = slope_ylab_deacc)+
-   theme_small +
-  theme(legend.position = "none", 
-        legend.text = element_text(face = "italic"))
-
-fig_model_pooled_deacc
-
-
-
-
-
+#   filter(n_distinct(Treatment) >= 4)
+# 
+# str(deacc_test)
+# 
+# deacc_test <- deacc_test %>%
+#   group_by(Species, Collection) %>%
+#   filter(any(Treatment == "0")) %>%
+#   mutate(Ref_slope = Slope[Treatment == "0"][1],
+#          Repeated_slope = Slope,
+#          Division  = Repeated_slope / Ref_slope) %>%
+#   ungroup()
+# 
+# levels(deacc_test$Treatment)
+# 
+
+# # all treatments incl. ambient (plotted at -1.8)
+# # deacc_test2 <- deacc %>%
+# #   mutate(Corrected_T = ifelse(Treatment == "-2.25", -1.8, Corrected_T)) %>%
+# #   group_by(Species, Collection) %>%
+# #   filter(n_distinct(Treatment[Treatment != "-2.25"]) >= 4)
+# 
+# 
+# slopes_lala <- ggplot(subset(deacc_test, Species == "LALA"),
+#          aes(x = as.numeric(Corrected_T), y=Division)) +
+# 
+#   geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+#   geom_point(data = subset(deacc_test, Species == "LALA"),
+#              aes(fill = Treatment), stat = "summary",
+#              shape = 21, size = 2, color = "white", alpha = 0.95)+
+#   stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+#   facet_wrap(~Collection)+
+#   scale_fill_manual(values = treatment_colors) +
+#   theme_bw()
+# 
+# slopes_lala
+# 
+# 
+# slopes_pima <- ggplot(subset(deacc_test, Species == "PIMA"),
+#          aes(x = as.numeric(Corrected_T), y=Division)) +
+# 
+#   geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+#   geom_point(data = subset(deacc_test, Species == "PIMA"),
+#              aes(fill = Treatment), stat = "summary",
+#              shape = 21, size = 2, color = "white", alpha = 0.95)+
+#   stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+#   facet_wrap(~Collection)+
+#   scale_fill_manual(values = treatment_colors) +
+#   theme_bw()
+# 
+# slopes_pima
+# 
+# slopes_chca <- ggplot(subset(deacc_test, Species == "CHCA"),
+#          aes(x = as.numeric(Corrected_T), y=Division)) +
+# 
+#   geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+#   geom_point(data = subset(deacc_test, Species == "CHCA"),
+#              aes(fill = Treatment), stat = "summary",
+#              shape = 21, size = 2, color = "white", alpha = 0.95)+
+#   stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+#   facet_wrap(~Collection, scales="free_y")+
+#   scale_fill_manual(values = treatment_colors) +
+#   theme_bw()
+# 
+# slopes_chca
+# 
+# 
+# slopes_rhgr <- ggplot(subset(deacc_test, Species == "RHGR"),
+#          aes(x = as.numeric(Corrected_T), y=Division)) +
+# 
+#   geom_smooth(method="lm", se=F, color="black", size=1, alpha=0.5)+
+#   geom_point(data = subset(deacc_test, Species == "RHGR"),
+#              aes(fill = Treatment), stat = "summary",
+#              shape = 21, size = 2, color = "white", alpha = 0.95)+
+#   stat_poly_eq(aes(label = after_stat(eq.label)), formula = my.formula, size = 2.5) +
+#   facet_wrap(~Collection)+
+#   scale_fill_manual(values = treatment_colors) +
+#   theme_bw()
+# 
+# slopes_rhgr
+# 
+# str(deacc_test)
+# 
+# deacc_force_2 <- deacc_test %>%
+#   filter(!is.na(Division), is.finite(Division)) %>%
+#   group_by(Species, Collection) %>%
+#   filter(n_distinct(Treatment) >= 4) %>%
+#   summarise(
+#     fit     = list(summary(lm(Division ~ Corrected_T))$coefficients),
+#     slope   = fit[[1]][2, 1],
+#     se      = fit[[1]][2, 2],
+#     p_value = fit[[1]][2, 4],
+#     .groups = "drop"
+#   ) %>%
+#   select(-fit) %>%
+#   mutate(sig         = !is.na(p_value) & p_value < 0.05,
+#          slope_deacc = slope,
+#          se_deacc    = se) %>%
+#   left_join(date_lk, by = "Collection") %>%
+#   mutate(Species = factor(Species, levels = focal_species))
+# 
+# 
+# 
+# fig_deacc_force <- ggplot(deacc_force_2, aes(x=season_order, y=slope_deacc)) +
+#   annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+#            fill = "#336666", alpha = 0.08) +
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   geom_smooth(method = "loess", se = TRUE, span = 1,
+#               color = "grey20", fill = "grey75", linewidth = 0.8, alpha = 0.3) +
+#   geom_point(aes(fill = Season_label), shape = 21, size = 1.8, color = "grey20", alpha = 0.95) +
+#   facet_wrap(~ Species, nrow = 1) +
+#   season_x +
+#   labs(x = "Collection date",
+#        y = "Slope") +
+#   theme_bw(base_size = 8) +
+#   theme(legend.position = "top", panel.grid = element_blank())
+# 
+# fig_deacc_force
+# 
+# 
+# deacc_model <- deacc_force_2 %>%
+#   mutate(day_of_season = Day_of_season + 1,
+#          log_day       = log(day_of_season))
+# 
+# 
+# deacc_force_outliers <- deacc_model %>%
+#   filter(!(Species == "RHGR" & Collection == "CB"))%>%
+#   filter(!(Species == "CHCA" & Collection == "CB"))
+# 
+# 
+# fig_deacc_force_no_outliers <- ggplot(deacc_force_outliers, aes(x=season_order, y=slope_deacc)) +
+#   annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+#            fill = "#336666", alpha = 0.08) +
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   geom_smooth(method = "loess", se = TRUE, span = 1,
+#               color = "grey20", fill = "grey75", linewidth = 0.8, alpha = 0.3) +
+#   geom_point(aes(fill = Season_label), shape = 21, size = 1.8, color = "grey20", alpha = 0.95) +
+#   facet_wrap(~ Species, nrow = 1) +
+#   season_x +
+#   labs(x = "Collection date",
+#        y = "Slope") +
+#   theme_bw(base_size = 8) +
+#   theme(legend.position = "top", panel.grid = element_blank())
+# 
+# fig_deacc_force_no_outliers
+# 
+# 
+# fig_model_deacc <- ggplot(data=deacc_model, aes(x = day_of_season, y = slope_deacc)) +
+#   
+#   annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+#            fill = "#336666", alpha = 0.1) +
+#   
+#   geom_segment(data = season_lines, inherit.aes = FALSE,
+#                aes(x = x, xend = x, y = -Inf, yend = 0),
+#                linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   
+#   geom_smooth(data=deacc_model, aes(x = day_of_season, y = slope_deacc), method="loess", se=T,
+#               span=1, color="black")+
+# 
+#     geom_point(size = 1.5, color = "gray10") +
+#   geom_point(aes(color = Species), size = 1.2) +
+# 
+#   scale_x_continuous(breaks = day_breaks, labels = day_labels,
+#                      guide = guide_axis(cap = "both")) +
+#   scale_y_continuous(breaks = seq(-2,2, 0.1),
+#                      guide = guide_axis(cap = "both")) +
+#   
+#   # coord_cartesian(ylim = c(-0.21, 0.1)) +
+#   scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+#   labs(x = "Collection date", y = "Slopes") +
+#   theme_small +
+#   theme(legend.position = "none", 
+#         legend.text = element_text(face = "italic"))
+# 
+# fig_model_deacc
+# 
+# 
+# fig_model_deacc_log <- ggplot(data=deacc_model, aes(x = log_day, y = slope_deacc)) +
+#   
+#   annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+#            fill = "#336666", alpha = 0.1) +
+#   
+#   # geom_segment(data = season_lines, inherit.aes = FALSE,
+#   #              aes(x = x, xend = x, y = -Inf, yend = 0),
+#   #              linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   # 
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   
+#   geom_smooth(data=deacc_model, aes(x = log_day, y = slope_deacc), method="loess", se=T,
+#               span=1, color="black")+
+# 
+#     geom_point(size = 1.5, color = "gray10") +
+#   geom_point(aes(color = Species), size = 1.2) +
+# 
+#   # scale_x_continuous(breaks = day_breaks, labels = day_labels,
+#   #                    guide = guide_axis(cap = "both")) +
+#   # scale_y_continuous(breaks = seq(-2,2, 0.1),
+#   #                    guide = guide_axis(cap = "both")) +
+#   
+#   # coord_cartesian(ylim = c(-0.21, 0.1)) +
+#   scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+#   labs(x = "Collection date", y = "Slopes") +
+#   theme_small +
+#   theme(legend.position = "none", 
+#         legend.text = element_text(face = "italic"))
+# 
+# fig_model_deacc_log
+# 
+# 
+# 
+# 
+# fig_model_deacc_no_out <- ggplot(data=deacc_force_outliers, aes(x = day_of_season, y = slope_deacc)) +
+#   
+#   annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+#            fill = "#336666", alpha = 0.1) +
+#   
+#   geom_segment(data = season_lines, inherit.aes = FALSE,
+#                aes(x = x, xend = x, y = -Inf, yend = 0),
+#                linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   
+#   geom_smooth(data=deacc_force_outliers, aes(x = day_of_season, y = slope_deacc), method="loess", se=T,
+#               span=1, color="black")+
+# 
+#     geom_point(size = 1.5, color = "gray10") +
+#   geom_point(aes(color = Species), size = 1.2) +
+# 
+#   scale_x_continuous(breaks = day_breaks, labels = day_labels,
+#                      guide = guide_axis(cap = "both")) +
+#   scale_y_continuous(breaks = seq(-2,2, 0.1),
+#                      guide = guide_axis(cap = "both")) +
+#   
+#   # coord_cartesian(ylim = c(-0.21, 0.1)) +
+#   scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+#   labs(x = "Collection date", y = "Slopes") +
+#   theme_small +
+#   theme(legend.position = "none", 
+#         legend.text = element_text(face = "italic"))
+# 
+# fig_model_deacc_no_out
+# 
+# 
+# fig_model_deacc_log_no_out <- ggplot(data=deacc_force_outliers, aes(x = log_day, y = slope_deacc)) +
+#   
+#   annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+#            fill = "#336666", alpha = 0.1) +
+#   
+#   # geom_segment(data = season_lines, inherit.aes = FALSE,
+#   #              aes(x = x, xend = x, y = -Inf, yend = 0),
+#   #              linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   # 
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   
+#   geom_smooth(data=deacc_force_outliers, aes(x = log_day, y = slope_deacc), method="loess", se=T,
+#               span=1, color="black")+
+# 
+#     geom_point(size = 1.5, color = "gray10") +
+#   geom_point(aes(color = Species), size = 1.2) +
+# 
+#   # scale_x_continuous(breaks = day_breaks, labels = day_labels,
+#   #                    guide = guide_axis(cap = "both")) +
+#   # scale_y_continuous(breaks = seq(-2,2, 0.1),
+#   #                    guide = guide_axis(cap = "both")) +
+#   
+#   # coord_cartesian(ylim = c(-0.21, 0.1)) +
+#   scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+#   labs(x = "Collection date", y = "Slopes") +
+#   theme_small +
+#   theme(legend.position = "none", 
+#         legend.text = element_text(face = "italic"))
+# 
+# fig_model_deacc_log_no_out
+# 
+# 
+# ### Models of slopes of deacclimation rates
+# 
+# 
+# m0 <- lm(slope_deacc ~ day_of_season * Species, data = deacc_model)
+# summary(m0)
+# 
+# m1 <- lm(slope_deacc ~ day_of_season, data = deacc_model)
+# summary(m1)
+# 
+# m2 <- lm(slope_deacc ~ poly(day_of_season, 2) + Species, data = deacc_model)
+# summary(m2)
+# 
+# anova(m0, m1, m2)
+# AIC(m0, m1, m2)
+# 
+# best_SP <- m1
+# 
+# # m_SP_2 <- lm(slope_deacc ~ poly(log_day, 2, raw=T) , data = deacc_model)
+# # summary(m_SP_2)
+# 
+# # best_SP <- m_SP_1
+# 
+# # pooled model (all species together, no species term)
+# 
+# grid_SP <- tibble(day_of_season = seq(min(deacc_model$day_of_season),
+#                                       max(deacc_model$day_of_season), 1))
+# 
+# pred_SP <- bind_cols(grid_SP, as_tibble(predict(best_SP, grid_SP, interval = "confidence")))
+# 
+# season_lines <- data.frame(x = c(123, 199))
+# day_breaks <- c(1, 32, 62, 93, 123, 154, 185, 213, 244, 274, 305)
+# day_labels <- c("Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun")
+# 
+# 
+# #figure: one pooled curve, points colored by species 
+# fig_model_deacc <- ggplot(data=deacc_model, aes(x = day_of_season, y = slope_deacc)) +
+#   
+#   annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+#            fill = "#336666", alpha = 0.1) +
+#   
+#   geom_segment(data = season_lines, inherit.aes = FALSE,
+#                aes(x = x, xend = x, y = -Inf, yend = 0),
+#                linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   
+#   geom_smooth(data=deacc_model, aes(x = day_of_season, y = slope_deacc), method="loess", se=T,
+#               span=1, color="black")+
+# 
+#   # geom_ribbon(data = pred_SP, inherit.aes = FALSE,
+#   #             aes(x = day_of_season, ymin = lwr, ymax = upr),
+#   #             fill = "grey70", alpha = 0.3) +
+#   
+#   # geom_line(data = pred_SP, aes(y = fit), color = "grey20", linewidth = 0.8) +
+#   geom_point(size = 1.5, color = "gray10") +
+#   geom_point(aes(color = Species), size = 1.2) +
+#   # annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 2,
+#   #          label = paste0("R\u00b2 = ", round(summary(best_SP)$r.squared, 2))) +
+#   
+#   scale_x_continuous(breaks = day_breaks, labels = day_labels,
+#                      guide = guide_axis(cap = "both")) +
+#   scale_y_continuous(breaks = seq(-2,2, 0.1),
+#                      guide = guide_axis(cap = "both")) +
+#   
+#   coord_cartesian(ylim = c(-0.21, 0.1)) +
+#   scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+#   labs(x = "Collection date", y = "Slopes") +
+#   theme_small +
+#   theme(legend.position = "none", 
+#         legend.text = element_text(face = "italic"))
+# 
+# fig_model_deacc
+# 
+# 
+# 
+# # ggsave("fig_model_pooled_v6.png", plot=fig_model_pooled, width=3.2, height=2.5,
+# # units ="in", bg = "transparent", dpi = 500,
+# # path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+# 
+# cf <- coef(m_SP_2)
+# 
+# 
+# str(deacc_force_outliers)
+# 
+# #Code done with AL to test species differences
+# 
+# m_D_0 <- lm(slope_deacc ~ log_day * Species, data = deacc_force_outliers)
+# summary(m_D_0)
+# 
+# m_D_1 <- lm(slope_deacc ~ Species + log_day + I(log_day^2) +log_day:Species + I(log_day^2):Species, 
+#             data = deacc_force_outliers)
+# summary(m_D_1)
+# 
+# m_D_2 <- lm(slope_deacc ~ Species * poly(log_day, 2, raw=F) , data = deacc_force_outliers)
+# summary(m_D_2)
+# Anova(m_D_2)
+# 
+# m_D_3 <- lm(slope_deacc ~ Species * poly(log_day, 2, raw=T) , data = deacc_force_outliers)
+# summary(m_D_3)
+# 
+# Anova(m_D_3, type=3)
+# 
+# m_D_4 <- lm(slope_deacc ~ Species + poly(log_day, 2, raw=T) , data = deacc_force_outliers)
+# anova(m_D_4)
+# summary(m_D_4)
+# 
+# 
+# 
+# # pooled model (all species together, no species term)
+# 
+# m_D_5 <- lm(slope_deacc ~ poly(log_day, 2, raw=T) , data = deacc_force_outliers)
+# Anova(m_D_5)
+# summary(m_D_5)
+# 
+# m_D_add <- lm(slope_deacc ~ Species + poly(log_day, 2), data = deacc_force_outliers)
+# Anova(m_D_add)
+# summary(m_D_add)
+# 
+# anova(m_D_5, m_D_add, m_D_2)      # no species  vs  species shift  vs  species-specific curves
+# AIC(m_D_5, m_D_add, m_D_2)
+# MuMIn::AICc(m_D_5, m_D_add, m_D_2)
+# 
+# best_D <- m_D_5
+# 
+# grid_D <- tibble(day_of_season = seq(min(deacc_force_outliers$day_of_season),
+#                                       max(deacc_force_outliers$day_of_season), 1))
+# grid_D$log_day <- log(grid_D$day_of_season)
+# 
+# pred_D <- bind_cols(grid_D, as_tibble(predict(best_D, grid_D, interval = "confidence")))
+# 
+# season_lines_D <- data.frame(x = c(123, 213))
+# day_breaks_D <- c(1, 32, 62, 93, 123, 154, 185, 213, 244, 274, 305)
+# day_labels_D <- c("Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun")
+# 
+# 
+# slope_ylab_deacc <- "Warming effect on deacclimation rate\n (°C day per °C)"
+# 
+# 
+# cf <- coef(m_D_5)
+# vertex_log <- -cf[2] / (2 * cf[3])
+# vertex_log                                           # log_day at the minimum
+# exp(vertex_log)                                      # days at the minimum
+# cf[1] + cf[2] * vertex_log + cf[3] * vertex_log^2   # slope at the minimum
+# 
+# eq_D <- sprintf("y == %.3f %+.3f * x %+.4f * x^2", cf[1], cf[2], cf[3])
+# eq_D     # "y == 0.877 -0.394 * x +0.0432 * x^2"
+# 
+# #figure: one pooled curve, points colored by species 
+# fig_model_pooled_deacc <- ggplot(deacc_force_outliers, aes(x = day_of_season, y = slope_deacc)) +
+#   
+#   annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
+#            fill = "#336666", alpha = 0.1) +
+#   
+#   geom_segment(data = season_lines_D, inherit.aes = FALSE,
+#                aes(x = x, xend = x, y = -Inf, yend = 0),
+#                linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+#   geom_ribbon(data = pred_D, inherit.aes = FALSE,
+#               aes(x = day_of_season, ymin = lwr, ymax = upr),
+#               fill = "grey70", alpha = 0.3) +
+#   
+#   geom_line(data = pred_D, aes(y = fit), color = "grey20", linewidth = 0.8) +
+#   geom_point(size = 1.5, color = "gray10") +
+#   geom_point(aes(color = Species), size = 1.2) +
+#   annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 2,
+#            label = paste0("R\u00b2 = ", round(summary(best_D)$r.squared, 2))) +
+#   
+#   scale_x_continuous(breaks = day_breaks_D, labels = day_labels_D,
+#                      guide = guide_axis(cap = "both")) +
+#   scale_y_continuous(breaks = seq(-0.2,0.2, 0.05),
+#                      guide = guide_axis(cap = "both")) +
+#   
+#   coord_cartesian(ylim = c(-0.1, 0.1), xlim = c(40, 270)) +
+#   scale_color_manual(values = species_pal, labels = species_names, name = NULL) +
+#   labs(x = "Collection date", y = slope_ylab_deacc)+
+#    theme_small +
+#   theme(legend.position = "none", 
+#         legend.text = element_text(face = "italic"))
+# 
+# fig_model_pooled_deacc
 
 
 ```
-
-
 
 
 ## Forcing analysis
@@ -3348,10 +3545,9 @@ round(chill_88, 1)
 
 ```
 
-```{r Calculating cold hardiness at BB}
+#### Calculating cold hardiness at BB
 
-## 0. Negative deacclimation rates -> 0 (no hardiness gained during forcing)
-# deacc <- deacc %>% mutate(Slope = pmax(Slope, 0))
+```{r Calculating cold hardiness at BB}
 
 ## 1. kdeacc_max per species (the same denominator used to calculate Psi). 
 kmax_tbl <- deacc %>%
@@ -3417,10 +3613,10 @@ fig_deacc_ll <- ggplot() +
   geom_point(data = deacc_pred_plot, aes(End_Chill, Slope, color = Species),
              size = 1.2, alpha = 0.8) +
   geom_line(data = curve_grid, aes(End_Chill, rate_pred), color = "black", linewidth = 0.8) +
-  geom_text(data = eq_lab, aes(x = -Inf, y = Inf, label = eq),
-            parse = TRUE, hjust = -0.05, vjust = 1.2, size = 2.2) +
-  geom_text(data = eq_lab, aes(x = -Inf, y = Inf, label = r2),
-            parse = TRUE, hjust = -0.1, vjust = 4.5, size = 2.2) +
+  # geom_text(data = eq_lab, aes(x = -Inf, y = Inf, label = eq),
+  #           parse = TRUE, hjust = -0.05, vjust = 1.2, size = 2.2) +
+  # geom_text(data = eq_lab, aes(x = -Inf, y = Inf, label = r2),
+  #           parse = TRUE, hjust = -0.1, vjust = 4.5, size = 2.2) +
   facet_wrap(~ Species, nrow = 1, labeller = as_labeller(species_names)) +
   scale_color_manual(values = species_pal, guide = "none") +
   scale_x_continuous(breaks = seq(0, 100, 20), guide = guide_axis(cap = "both")) +
@@ -3714,8 +3910,11 @@ metrics_comb <- bind_rows(
               bias = mean(TBB_pred - obs_days)))
 metrics_comb %>% mutate(across(c(r, RMSE, bias), ~ round(.x, 2)))
 
-lab_comb_all <- sprintf("r == %.2f*','~~RMSE == %.1f~d", metrics_comb$r[1], metrics_comb$RMSE[1])
-lab_comb_psi <- sprintf("r == %.2f*','~~RMSE == %.1f~d", metrics_comb$r[2], metrics_comb$RMSE[2])
+lab_comb_all <- sprintf("r == %.2f*','~~RMSE == %.1f~d*','~~bias == %.1f~d",
+                        metrics_comb$r[1], metrics_comb$RMSE[1], metrics_comb$bias[1])
+
+lab_comb_psi <- sprintf("r == %.2f*','~~RMSE == %.1f~d*','~~bias == %.1f~d",
+                        metrics_comb$r[2], metrics_comb$RMSE[2], metrics_comb$bias[2])
 
 show_sp_lines <- FALSE    # TRUE = add one regression line per species
 
@@ -3768,8 +3967,8 @@ fig_tbb_comb_psi_2 <- ggplot(subset(tbb_comb, in_range), aes(obs_days, TBB_pred)
   
   
   geom_point(aes(fill = Species), shape = 21, size = 1.8, color = "white", stroke = 0.3) +
-  # annotate("text", x = 0, y = obs_cap, label = lab_comb_psi,
-  #          parse = TRUE, hjust = 0, vjust = 0, size = 3) +
+  annotate("text", x = 0, y = obs_cap, label = lab_comb_psi,
+           parse = TRUE, hjust = 0, vjust = 0, size = 3) +
   scale_fill_manual(values = species_pal, labels = species_names, name = NULL) +
   scale_color_manual(values = species_pal, guide = "none") +
   scale_x_continuous(breaks = seq(0, 90, 30), guide = guide_axis(cap = "both")) +
@@ -4334,7 +4533,7 @@ fig_model_pooled <- ggplot(sens_model, aes(x = day_of_season, y = slope_gdd)) +
   geom_point(aes(color = Species), size = 1.5) +
   # annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 2,
   #          label = paste0("R\u00b2 = ", round(summary(best_SP)$r.squared, 2))) +
-  
+
   scale_x_continuous(breaks = day_breaks, labels = day_labels,
                      guide = guide_axis(cap = "both")) +
   scale_y_continuous(breaks = seq(-60,60, 20),
@@ -4506,7 +4705,7 @@ fig_conceptual_deacc <- (Deacc_treat_SeasonC2 | Slope_lala_date | fig_model_pool
 
 fig_conceptual_deacc
 
-# ggsave("fig_conceptual_deacc_v8.pdf", plot = fig_conceptual_deacc, width = 7.2, height = 3.0, units = "in", bg = "transparent", dpi = 300, path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+# ggsave("fig_conceptual_deacc_v9.pdf", plot = fig_conceptual_deacc, width = 7.2, height = 3.0, units = "in", bg = "transparent", dpi = 300, path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
 
 
 #### Figure 4 ####
@@ -4725,6 +4924,14 @@ m_slope_75 <- lm(Slope~Species, data=deacc_above)
 summary(m_slope_75)
 anova(m_slope_75)
 
+library(emmeans)
+library(multcomp)
+
+em_75 <- emmeans(m_slope_75, ~ Species)
+
+pairs(em_75, adjust = "tukey")                         # all 6 pairwise comparisons
+cld(em_75, adjust = "tukey", Letters = letters)        # compact letter display for figures/tables
+
 
 Slope_boxplot_75 <- ggplot(deacc_above, aes(Species, Slope, fill = Species)) +
   geom_boxplot(outlier.shape = NA, alpha = 0.4, width = 0.6) +
@@ -4775,8 +4982,8 @@ fig_tbb_comb_psi_2 <- ggplot(subset(tbb_comb, in_range), aes(obs_days, TBB_pred)
 
 fig_tbb_comb_psi_2
 
-# ggsave("Figure_4_101226_v3.pdf", plot = fig_tbb_comb_psi_2, width = 3.0, height = 3.0, units = "in", bg = "transparent", dpi = 300, path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
-# 
+# ggsave("Figure_4_101226_v4.pdf", plot = fig_tbb_comb_psi_2, width = 3.0, height = 3.0, units = "in", bg = "transparent", dpi = 300, path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
 
 
 ```
@@ -4831,6 +5038,7 @@ bb_ALL <- ggplot(budbreak5) +
 
 bb_ALL
 
+# ggsave("bb_ALL_v1.pdf", plot = bb_ALL, width = 8, height = 9.0, units = "in", dpi = 300,path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
 
 
 #### Figure S2 ####
@@ -4876,6 +5084,11 @@ bb_two_extremes_all <- ggplot(subset(budbreak5, Treatment %in% c("0", "9")),
 
 
 bb_two_extremes_all
+
+
+# ggsave("bb_two_extremes_all_v2.pdf", plot = bb_two_extremes_all, width = 6, height = 6.0, units = "in", dpi = 300,path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
+
 
 
 #### Figure S3 ####
@@ -4946,6 +5159,9 @@ fig_all_slopes_bb_LALA <- ggplot(data = subset(bb_all_years_corr2, Species == "L
 
 fig_all_slopes_bb_LALA
 
+# ggsave("fig_all_slopes_bb_LALA_v2.pdf", plot = fig_all_slopes_bb_LALA, width = 6, height = 7.0, units = "in", dpi = 300,path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
+
 
 #### Figure S4 ####
 
@@ -4998,6 +5214,11 @@ fig_all_slopes_bb_PIMA <- ggplot(data = subset(bb_all_years_corr2, Species == "P
 fig_all_slopes_bb_PIMA
 
 
+# ggsave("fig_all_slopes_bb_PIMA_v1.pdf", plot = fig_all_slopes_bb_PIMA, width = 6, height = 7.0, units = "in", dpi = 300,path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
+
+
+
 #### Figure S5 ####
 
 fig_all_slopes_bb_CHCA <- ggplot(data = subset(bb_all_years_corr2, Species == "CHCA"),
@@ -5047,6 +5268,9 @@ fig_all_slopes_bb_CHCA <- ggplot(data = subset(bb_all_years_corr2, Species == "C
   bb_base_theme
 
 fig_all_slopes_bb_CHCA
+
+# ggsave("fig_all_slopes_bb_CHCA_v2.pdf", plot = fig_all_slopes_bb_CHCA, width = 6, height = 5.25, units = "in", dpi = 300,path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
 
 
 #### Figure S6 ####
@@ -5099,6 +5323,10 @@ fig_all_slopes_bb_RHGR <- ggplot(data = subset(bb_all_years_corr2, Species == "R
 
 fig_all_slopes_bb_RHGR
 
+# ggsave("fig_all_slopes_bb_RHGR_v1.pdf", plot = fig_all_slopes_bb_RHGR, width = 6, height = 7.0, units = "in", dpi = 300,path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
+
+
 
 #### Figure S7 ####
 library(wesanderson)
@@ -5141,7 +5369,8 @@ guides(color = guide_colourbar(barheight = unit(6, "cm"), barwidth = unit(0.3, "
   # facet_wrap(~ Season_label + Treatment, nrow = 4) +
   
   # facet_grid(Season_label ~ Treatment) +
-  facet_grid(Treatment ~ Season_label, labeller = labeller(Treatment = treatment_labels)) +
+  facet_grid(Treatment ~ Season_label, labeller = labeller(Treatment = treatment_labels), 
+             axis.labels = "margins", axes = "all_y") +
 
   theme_bw(base_size = 7) +
   theme(
@@ -5158,6 +5387,11 @@ guides(color = guide_colourbar(barheight = unit(6, "cm"), barwidth = unit(0.3, "
   )
 
 Deacc_treat_SeasonAll_LALA
+
+
+# ggsave("Deacc_treat_SeasonAll_LALA_v3.pdf", plot = Deacc_treat_SeasonAll_LALA, width = 6, height =7.0, units = "in", dpi = 300,path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
+
 
 #### Figure S8 ####
 
@@ -5191,8 +5425,8 @@ guides(color = guide_colourbar(barheight = unit(6, "cm"), barwidth = unit(0.3, "
   # facet_wrap(~ Season_label + Treatment, nrow = 4) +
   
   # facet_grid(Season_label ~ Treatment) +
-  facet_grid(Treatment ~ Season_label, labeller = labeller(Treatment = treatment_labels)) +
-
+  facet_grid(Treatment ~ Season_label, labeller = labeller(Treatment = treatment_labels), 
+             axis.labels = "margins", axes = "all_y") +
   theme_bw(base_size = 7) +
   theme(
     legend.position   = "right",
@@ -5208,6 +5442,9 @@ guides(color = guide_colourbar(barheight = unit(6, "cm"), barwidth = unit(0.3, "
   )
 
 Deacc_treat_SeasonAll_PIMA
+
+# ggsave("Deacc_treat_SeasonAll_PIMA_v1.pdf", plot = Deacc_treat_SeasonAll_PIMA, width = 6, height =7.0, units = "in", dpi = 300,path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
 
 #### Figure S9 ####
 
@@ -5241,8 +5478,8 @@ guides(color = guide_colourbar(barheight = unit(6, "cm"), barwidth = unit(0.3, "
   # facet_wrap(~ Season_label + Treatment, nrow = 4) +
   
   # facet_grid(Season_label ~ Treatment) +
-  facet_grid(Treatment ~ Season_label, labeller = labeller(Treatment = treatment_labels)) +
-
+  facet_grid(Treatment ~ Season_label, labeller = labeller(Treatment = treatment_labels), 
+             axis.labels = "margins", axes = "all_y") +
   theme_bw(base_size = 7) +
   theme(
     legend.position   = "right",
@@ -5258,6 +5495,9 @@ guides(color = guide_colourbar(barheight = unit(6, "cm"), barwidth = unit(0.3, "
   )
 
 Deacc_treat_SeasonAll_CHCA
+
+# ggsave("Deacc_treat_SeasonAll_CHCA_v1.pdf", plot = Deacc_treat_SeasonAll_CHCA, width = 6, height =7.0, units = "in", dpi = 300,path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
 
 #### Figure S10 ####
 
@@ -5291,8 +5531,8 @@ guides(color = guide_colourbar(barheight = unit(6, "cm"), barwidth = unit(0.3, "
   # facet_wrap(~ Season_label + Treatment, nrow = 4) +
   
   # facet_grid(Season_label ~ Treatment) +
-  facet_grid(Treatment ~ Season_label, labeller = labeller(Treatment = treatment_labels)) +
-
+  facet_grid(Treatment ~ Season_label, labeller = labeller(Treatment = treatment_labels), 
+             axis.labels = "margins", axes = "all_y") +
   theme_bw(base_size = 7) +
   theme(
     legend.position   = "right",
@@ -5308,6 +5548,11 @@ guides(color = guide_colourbar(barheight = unit(6, "cm"), barwidth = unit(0.3, "
   )
 
 Deacc_treat_SeasonAll_RHGR
+
+# ggsave("Deacc_treat_SeasonAll_RHGR_v1.pdf", plot = Deacc_treat_SeasonAll_RHGR, width = 6, height =7.0, units = "in", dpi = 300,path="~/Desktop/PhD/WISC/Manuscripts/Deacclimation/Figures")
+
+
+
 
 #### Figure S11 ####
 
@@ -5329,6 +5574,9 @@ Slope_Dyn <- ggplot(deacc, aes(End_Chill, Slope)) +
   theme_fig
 
 Slope_Dyn
+
+
+
 
 #### Figure S12 ####
 
@@ -5743,13 +5991,12 @@ kmax_tbl
 
 str(budbreak_final)
 
-
 ## Collection dates -> season + day of season (Jul 1 = 1)
-collection_dates <- tibble(Collection = names(date_mapping),
+collection_dates_2 <- tibble(Collection = names(date_mapping),
                            Coll_date  = as.Date(unlist(date_mapping))) %>%
-  mutate(season_start = as.Date(paste0(if_else(month(Coll_date) >= 7,
+  mutate(season_start = as.Date(paste0(if_else(month(Coll_date) >= 8,
                                                year(Coll_date),
-                                               year(Coll_date) - 1L), "-07-01")),
+                                               year(Coll_date) - 1L), "-08-01")),
          Season = paste0(year(season_start), "-", year(season_start) + 1),
          Jday2  = as.integer(Coll_date - season_start) + 1L)
 
@@ -5761,7 +6008,7 @@ mag_all <- budbreak_final %>%
             no_break_total = sum(Analysis %in% c(0, -1),    na.rm = TRUE),
             .groups = "drop") %>%
   mutate(pct_bb_total = 100 * (viable_total - no_break_total) / viable_total) %>%
-  inner_join(collection_dates, by = "Collection") %>%                 # drops collections with no date
+  inner_join(collection_dates_2, by = "Collection") %>%                 # drops collections with no date
   filter(!(Species == "RHGR" & Collection == "CO" & Treatment == "-2.25")) %>%
   mutate(Species   = factor(Species,   levels = c("LALA", "PIMA", "CHCA", "RHGR")),
          Treatment = factor(Treatment, levels = names(treatment_colors)))
@@ -5779,7 +6026,7 @@ levels(as.factor(mag_all_2$Season2))
 
 ## Month ticks at the 1st of each month (Sep–May), on the Jul 1 = 1 scale
 month_starts <- seq(as.Date("2021-09-01"), as.Date("2022-05-01"), by = "month")
-month_breaks <- as.integer(month_starts - as.Date("2021-07-01")) + 1L
+month_breaks <- as.integer(month_starts - as.Date("2021-08-01")) + 1L
 
 ## Plot
 fig_bb_line_Jday <- ggplot(mag_all_2,
