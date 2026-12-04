@@ -4186,7 +4186,7 @@ table_S6
 
 
 #### Table S7 ####
-## Performance of Eq. 1 (tbb2: enclosed plots only), per species and all species pooled
+## Performance of Eq. 1, per species and all species pooled
 perf <- function(d) {
   d %>% summarise(n    = n(),
                   r2   = cor(TBB_pred, obs_days)^2,
